@@ -865,23 +865,32 @@ final class NotchViewModel: ObservableObject {
         return shelf + folders
     }
 
-    /// A shelf folder's "Compress": its tiles in a zip, which lands on the shelf right
-    /// after it. On the open shelf the grid scrolls to it if it's out of sight;
-    /// otherwise the panel opens scrolled to it next time.
+    /// "Compress": a shelf folder's tiles, or a folder on disk, in a zip, which lands
+    /// on the shelf right after it. On the open shelf the grid scrolls to it if it's
+    /// out of sight; otherwise the panel opens scrolled to it next time. A folder on
+    /// disk is named by its real name, as its zip is.
     func compress(_ id: ShelfItem.ID) {
-        guard let compressor, let folder = store.folder(id) else { return }
+        guard let compressor, let folder = item(id), folder.isShelfFolder || folder.kind == .folder else { return }
+        let name = folder.isShelfFolder ? folder.displayName : folder.url.lastPathComponent
         Task {
+            let zipID: ShelfItem.ID
             switch await compressor.compress(id) {
-            case .added(let zipID):
-                if state == .expanded {
-                    itemToShow = zipID
-                } else {
-                    revealWhenOpened(zipID)
-                }
+            case .added(let added):
+                zipID = added
+            case .keptInPolka(let added):
+                zipID = added
+                notice = "Couldn't save \(FolderArchive.zipName(for: name)) next to its folder, so Polka keeps it"
             case .nothingToCompress:
-                notice = "There's nothing in \(folder.displayName) that can be compressed"
+                notice = "There's nothing in \(name) that can be compressed"
+                return
             case .failed:
-                notice = "Couldn't compress \(folder.displayName)"
+                notice = "Couldn't compress \(name)"
+                return
+            }
+            if state == .expanded {
+                itemToShow = zipID
+            } else {
+                revealWhenOpened(zipID)
             }
         }
     }

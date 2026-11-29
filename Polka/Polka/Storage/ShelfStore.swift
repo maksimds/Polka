@@ -31,7 +31,8 @@ final class ShelfStore: ObservableObject {
     @Published private(set) var copyingItemIDs: Set<ShelfItem.ID> = []
     /// Documents being converted to PDF right now. Not saved.
     @Published private(set) var convertingItemIDs: Set<ShelfItem.ID> = []
-    /// Shelf folders being compressed right now ("Compress", FR-26). Not saved.
+    /// Shelf folders and folders on disk being compressed right now ("Compress",
+    /// FR-26). Not saved.
     @Published private(set) var compressingItemIDs: Set<ShelfItem.ID> = []
     /// The order the shelf itself keeps. Saved by whoever changes it (in UserDefaults),
     /// not here. Each shelf folder keeps its own (`sort(in:)`).

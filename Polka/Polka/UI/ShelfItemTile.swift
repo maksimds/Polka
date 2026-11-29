@@ -149,6 +149,7 @@ struct ShelfItemTile: View {
         }
         if isCopying { return "Copying…" }
         if isConverting { return "Converting…" }
+        if isCompressing { return "Compressing…" }
         if let sendingLabel { return sendingLabel }
         guard isAvailable else { return "Unavailable" }
         return [item.typeLabel, item.storageMode == .copy ? "Copy" : nil]
@@ -189,6 +190,13 @@ struct ShelfItemTile: View {
                                               keyEquivalent: "c",
                                               action: onCopy))
         entries.append(renameEntry)
+        // A folder on disk, as in Finder: "Compress \u{201C}Work\u{201D}" right after Rename,
+        // named by its real name, as its zip is. This tile alone.
+        if item.kind == .folder, let onCompress {
+            entries.append(TileDragView.MenuEntry(title: "Compress \u{201C}\(item.url.lastPathComponent)\u{201D}",
+                                                  isEnabled: isAvailable && !isCopying && !isCompressing,
+                                                  action: onCompress))
+        }
         // A file that can't be found has nothing to send. In a selection, missing
         // files stay behind, as in a drag.
         entries.append(TileDragView.MenuEntry(title: "Share",

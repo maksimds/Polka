@@ -29,8 +29,6 @@ final class PDFConverter {
     private let store: ShelfStore
     private let copies: ShelfCopies
     private let defaultPage: @MainActor () -> PDFRenderer.Page
-    /// How many numbered names to try before giving up on the document's folder.
-    nonisolated private static let maxNameAttempts = 1000
 
     init(store: ShelfStore,
          copies: ShelfCopies,
@@ -85,7 +83,10 @@ final class PDFConverter {
 
         // A document that lives in Polka's folder has no folder of yours to go next to.
         let livesInPolka = copies.folderName(containing: document.path) != nil
-        let placed = livesInPolka ? nil : await Self.move(pdf, nextTo: document)
+        let documentName = document.lastPathComponent
+        let placed = livesInPolka ? nil : await NextToFile.move(pdf, into: document.deletingLastPathComponent()) {
+            PDFConversion.pdfName(for: documentName, attempt: $0)
+        }
         let draft: ShelfItem.Draft
         if let placed {
             copies.removeFolder(named: staging.lastPathComponent)
@@ -98,32 +99,5 @@ final class PDFConverter {
         }
         Log.storage.info("Converted \(item.title, privacy: .private) to PDF")
         outcome.added += store.add([draft], after: item.id).added.map(\.id)
-    }
-
-    /// Moves the PDF into the document's folder under the first free name ("report.pdf",
-    /// then "report 2.pdf"...). Nil, leaving it where it was, if the folder can't be
-    /// written to: a locked disk, or access refused. Off the main thread, since writing
-    /// to Desktop, Documents or Downloads can wait on macOS asking you for access.
-    nonisolated private static func move(_ pdf: URL, nextTo document: URL) async -> URL? {
-        await Task.detached(priority: .userInitiated) {
-            let fileManager = FileManager.default
-            let folder = document.deletingLastPathComponent()
-            for attempt in 1...maxNameAttempts {
-                let name = PDFConversion.pdfName(for: document.lastPathComponent, attempt: attempt)
-                let destination = folder.appendingPathComponent(name)
-                if fileManager.fileExists(atPath: destination.path) { continue }
-                do {
-                    // Refuses to replace a file that appeared since the check.
-                    try fileManager.moveItem(at: pdf, to: destination)
-                    return destination
-                } catch let error as CocoaError where error.code == .fileWriteFileExists {
-                    continue
-                } catch {
-                    Log.storage.error("Couldn't save a PDF next to its document: \(error.logCode, privacy: .public)")
-                    return nil
-                }
-            }
-            return nil
-        }.value
     }
 }
