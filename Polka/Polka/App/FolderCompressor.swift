@@ -27,6 +27,9 @@ final class FolderCompressor {
         /// The zip's new tile, for a folder on disk whose own folder couldn't be
         /// written to, so Polka keeps the zip in its folder instead.
         case keptInPolka(ShelfItem.ID)
+        /// For a folder inside a folder opened in the panel: the zip, next to it,
+        /// where the open folder shows it. No tile is added.
+        case placed(URL)
         /// Nothing in the folder could go in: it's empty, or its files can't be found.
         case nothingToCompress
         case failed
@@ -91,9 +94,18 @@ final class FolderCompressor {
         }
     }
 
+    /// A folder inside a folder on disk opened in the panel (a temporary item, not on
+    /// the shelf): its zip goes next to it, where the open folder shows it, with no
+    /// tile. One whose folder can't be written to is kept in Polka and goes on the
+    /// shelf, as it would from a tile there.
+    func compressOnDisk(_ item: ShelfItem) async -> Outcome {
+        guard item.kind == .folder, !store.compressingItemIDs.contains(item.id) else { return .failed }
+        return await compressFolderOnDisk(item, addsPlacedTile: false)
+    }
+
     /// A folder on disk: the one its tile opens (a kept copy's original while it can be
     /// found), zipped as it is, under its real name, not the tile's label.
-    private func compressFolderOnDisk(_ item: ShelfItem) async -> Outcome {
+    private func compressFolderOnDisk(_ item: ShelfItem, addsPlacedTile: Bool = true) async -> Outcome {
         guard !store.missingItemIDs.contains(item.id), !store.copyingItemIDs.contains(item.id) else { return .failed }
         let folder = item.urlToOpen()
         var isDirectory: ObjCBool = false
@@ -139,6 +151,7 @@ final class FolderCompressor {
         let draft: ShelfItem.Draft
         if let placed {
             if let outputFolder { copies.removeFolder(named: outputFolder) }
+            guard addsPlacedTile else { return .placed(placed) }
             draft = ShelfItem.Draft(fileURL: placed)
         } else {
             draft = ShelfItem.Draft(fileURL: zip, storageMode: .copy)

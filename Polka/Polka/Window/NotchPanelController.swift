@@ -405,13 +405,19 @@ final class NotchPanelController {
 
     /// "File": the shelf gets out of the way, then the Open dialog opens. What's
     /// chosen goes into the shelf folder that was open, which closing forgets.
+    /// While a folder on disk is open, what's chosen is copied into it instead.
     private func addFilesFromPanel() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let folderID = self.model.shownFolder?.id
+            let diskFolder = self.model.diskPlace?.folder
             self.model.state = .collapsed
             self.fileChooser.choose { [weak self] urls in
-                self?.model.addFiles(urls, in: folderID)
+                if let diskFolder {
+                    self?.model.addFiles(urls, intoDiskFolder: diskFolder)
+                } else {
+                    self?.model.addFiles(urls, in: folderID)
+                }
             }
         }
     }
@@ -598,12 +604,15 @@ final class NotchPanelController {
                           send: { [weak self] in self?.send(from: $0, to: $1) },
                           stopSending: { [weak self] in self?.model.stopSending($0) },
                           moveDestinations: { [weak self] in self?.model.moveDestinations(for: $0) ?? [] },
-                          move: { [weak self] in self?.model.move(from: $0, toFolder: $1) })
+                          move: { [weak self] in self?.model.move(from: $0, toFolder: $1) },
+                          openInFinder: { [weak self] in self?.openInFinder($0) },
+                          addToShelf: { [weak self] in self?.model.addToShelf(from: $0) })
     }
 
     /// Double-click. A file that can't be found does nothing, as it can't be dragged.
-    /// Text has nothing to open, so it shows in Quick Look, on its own. A shelf folder
-    /// opens in the panel itself, which stays open.
+    /// Text has nothing to open, so it shows in Quick Look, on its own. A shelf folder,
+    /// or a folder from disk, opens in the panel itself, which stays open; "Open in
+    /// Finder" is in the folder's menu.
     private func openItem(_ id: ShelfItem.ID) {
         if let item = model.item(id), item.kind == .text {
             show([item])
@@ -614,10 +623,24 @@ final class NotchPanelController {
             DispatchQueue.main.async { [weak self] in self?.model.openFolder(id) }
             return
         }
+        if let item = model.item(id), item.kind == .folder {
+            DispatchQueue.main.async { [weak self] in self?.model.openDiskFolder(id) }
+            return
+        }
         guard let url = model.urlToOpen(id) else { return }
         model.state = .collapsed
         if !ItemOpener.open(url) {
             model.showNotice("Couldn't open \(url.lastPathComponent)")
+        }
+    }
+
+    /// "Open in Finder" on a folder from disk: a Finder window of it, as a double-click
+    /// used to give. The panel collapses first, as for opening anything.
+    private func openInFinder(_ id: ShelfItem.ID) {
+        guard let url = model.urlToOpen(id) else { return }
+        model.state = .collapsed
+        if !ItemOpener.open(url) {
+            model.showNotice("Couldn't open \(url.lastPathComponent) in Finder")
         }
     }
 

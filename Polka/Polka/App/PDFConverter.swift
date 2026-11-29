@@ -24,6 +24,9 @@ final class PDFConverter {
         /// PDFs Polka keeps in its own folder because the document's folder couldn't
         /// be written to.
         var keptInPolka: [String] = []
+        /// PDFs saved next to documents in a folder opened in the panel, which show up
+        /// there rather than as new tiles.
+        var placed: [URL] = []
     }
 
     private let store: ShelfStore
@@ -57,7 +60,24 @@ final class PDFConverter {
         return outcome
     }
 
-    private func convert(_ item: ShelfItem, into outcome: inout Outcome) async {
+    /// The same for documents in a folder on disk opened in the panel (temporary
+    /// items, not on the shelf): each PDF goes next to its document, where the folder
+    /// shows it, and no tile is added. One whose folder can't be written to is kept in
+    /// Polka and goes on the shelf, as it would from a tile there.
+    func convertOnDisk(_ items: [ShelfItem]) async -> Outcome {
+        let items = items.filter { !store.convertingItemIDs.contains($0.id) }
+        for item in items {
+            store.setConverting(item.id, true)
+        }
+        var outcome = Outcome()
+        for item in items {
+            await convert(item, into: &outcome, addsPlacedTile: false)
+            store.setConverting(item.id, false)
+        }
+        return outcome
+    }
+
+    private func convert(_ item: ShelfItem, into outcome: inout Outcome, addsPlacedTile: Bool = true) async {
         let document = item.urlToOpen()
         let staging: URL
         let scratch: URL
@@ -90,6 +110,11 @@ final class PDFConverter {
         let draft: ShelfItem.Draft
         if let placed {
             copies.removeFolder(named: staging.lastPathComponent)
+            guard addsPlacedTile else {
+                Log.storage.info("Converted a document in an open folder to PDF")
+                outcome.placed.append(placed)
+                return
+            }
             draft = ShelfItem.Draft(fileURL: placed)
         } else {
             if !livesInPolka {

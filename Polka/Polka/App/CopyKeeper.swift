@@ -89,6 +89,31 @@ final class CopyKeeper {
     func receive(_ promises: [NSFilePromiseReceiver],
                  in folderID: ShelfItem.ID? = nil,
                  onFailure: @escaping @MainActor (_ fileName: String?) -> Void) {
+        receive(promises, onFailure: onFailure) { [weak self] url, failure in
+            self?.promisedFileArrived(at: url, failure: failure, in: folderID, onFailure: onFailure)
+        }
+    }
+
+    /// The same, for promised files headed into a folder on disk opened in the panel:
+    /// each is written into a new copy folder first, and handed to `onArrival` once
+    /// it's there, to be moved into place. Nothing is added to the shelf.
+    func receive(_ promises: [NSFilePromiseReceiver],
+                 onFailure: @escaping @MainActor (_ fileName: String?) -> Void,
+                 onArrival: @escaping @MainActor (URL) -> Void) {
+        receive(promises, onFailure: onFailure) { url, failure in
+            let name = url.lastPathComponent.isEmpty ? nil : url.lastPathComponent
+            guard failure == nil, FileManager.default.fileExists(atPath: url.path) else {
+                Log.drop.error("A promised file for a folder didn't arrive")
+                onFailure(name)
+                return
+            }
+            onArrival(url)
+        }
+    }
+
+    private func receive(_ promises: [NSFilePromiseReceiver],
+                         onFailure: @escaping @MainActor (_ fileName: String?) -> Void,
+                         arrived: @escaping @MainActor (URL, String?) -> Void) {
         for promise in promises {
             let destination: URL
             do {
@@ -101,10 +126,10 @@ final class CopyKeeper {
             // The reader runs on `promiseQueue`, once per file, after the app has written it.
             promise.receivePromisedFiles(atDestination: destination,
                                          options: [:],
-                                         operationQueue: promiseQueue) { [weak self] url, error in
+                                         operationQueue: promiseQueue) { url, error in
                 let failure = error?.localizedDescription
                 Task { @MainActor in
-                    self?.promisedFileArrived(at: url, failure: failure, in: folderID, onFailure: onFailure)
+                    arrived(url, failure)
                 }
             }
         }
@@ -144,6 +169,14 @@ final class CopyKeeper {
     func addPastedImage(_ image: PastedImage,
                         in folderID: ShelfItem.ID? = nil,
                         at date: Date = Date()) async -> ShelfItem? {
+        guard let file = await savePastedImage(image, at: date) else { return nil }
+        return store.add([ShelfItem.Draft(fileURL: file, storageMode: .copy)], in: folderID).added.first
+    }
+
+    /// Saves a picture from the clipboard into a new copy folder, as "Pasted Image …",
+    /// without adding it to the shelf: for a folder on disk opened in the panel, which
+    /// it's then moved into. Nil if it couldn't be saved.
+    func savePastedImage(_ image: PastedImage, at date: Date = Date()) async -> URL? {
         let copies = self.copies
         // Turning a large TIFF into a PNG takes a moment, so it runs off the main thread.
         let result = await Task.detached(priority: .userInitiated) { () -> Result<URL, Error> in
@@ -156,11 +189,25 @@ final class CopyKeeper {
         switch result {
         case .success(let file):
             Log.drop.info("Pasted picture saved as \(file.lastPathComponent, privacy: .private)")
-            return store.add([ShelfItem.Draft(fileURL: file, storageMode: .copy)], in: folderID).added.first
+            return file
         case .failure(let error):
             Log.drop.error("Could not save a pasted picture: \(error.logCode, privacy: .public), \(error.localizedDescription, privacy: .private)")
             return nil
         }
+    }
+
+    /// Deletes the copy folder a file Polka made is in, once the file has gone to a
+    /// folder of yours or wasn't needed after all. Only ever one of Polka's own copy
+    /// folders, and only when no item uses it.
+    func discardCopyFolder(containing file: URL) {
+        guard let name = copies.folderName(containing: file.path),
+              folders(usedBy: store.items)[name] == nil else { return }
+        copies.removeFolder(named: name)
+    }
+
+    /// True for a file inside one of Polka's copy folders.
+    func isCopy(_ file: URL) -> Bool {
+        copies.folderName(containing: file.path) != nil
     }
 
     // MARK: - Cleaning up
