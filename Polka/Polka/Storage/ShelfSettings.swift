@@ -93,6 +93,16 @@ struct ShelfSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.shelfSortKey) }
     }
 
+    static let diskFolderSortKey = "diskFolderSort"
+
+    /// The "Sort By" choice for folders on disk opened in the panel, one for all of
+    /// them, since nothing is stored per folder. Name by default, as Finder lists a
+    /// folder; nothing stored, or a value Polka doesn't know, means that.
+    var diskFolderSort: ShelfSort {
+        get { defaults.string(forKey: Self.diskFolderSortKey).flatMap(ShelfSort.init(rawValue:)) ?? .name }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.diskFolderSortKey) }
+    }
+
     // MARK: - Nearby Sharing
 
     static let nearbySharingKey = "nearbySharingEnabled"

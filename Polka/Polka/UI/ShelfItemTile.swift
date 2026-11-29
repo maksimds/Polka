@@ -28,6 +28,11 @@ struct ShelfItemTile: View {
     var isDropTarget = false
     /// False while the panel is closed or a drag out is running.
     let isActive: Bool
+    /// A tile of a folder on disk opened in the panel: a file or folder in it, not an
+    /// item on the shelf. It has no ×, and its menu (`diskMenuEntries`) offers what
+    /// fits a file in a folder, with "Add to Shelf", but nothing about how the shelf
+    /// keeps it.
+    var isOnDisk = false
     let images: ShelfItemImages
     let dragSource: ShelfDragSource
     let onClick: @MainActor (SelectionClick) -> Void
@@ -68,6 +73,11 @@ struct ShelfItemTile: View {
     let onQuickLook: @MainActor () -> Void
     /// This item, or the whole selection if this item is in it.
     let onShowInfo: @MainActor () -> Void
+    /// "Open in Finder", on a folder from disk.
+    var onOpenInFinder: @MainActor () -> Void = {}
+    /// "Add to Shelf", on a tile of a folder on disk: this item, or the whole
+    /// selection if this item is in it.
+    var onAddToShelf: @MainActor () -> Void = {}
     /// How many selected tiles "Copy" would copy, for the menu's "Copy 3 Items".
     let copyableSelectionCount: Int
     /// Counts this tile's copies; each new one pulses its picture once.
@@ -149,6 +159,7 @@ struct ShelfItemTile: View {
         }
         if isCopying { return "Copying…" }
         if isConverting { return "Converting…" }
+        if isCompressing { return "Compressing…" }
         if let sendingLabel { return sendingLabel }
         guard isAvailable else { return "Unavailable" }
         return [item.typeLabel, item.storageMode == .copy ? "Copy" : nil]
@@ -173,8 +184,16 @@ struct ShelfItemTile: View {
     /// this one.
     private var menuEntries: [TileDragView.MenuEntry] {
         if item.isShelfFolder { return folderMenuEntries }
+        if isOnDisk { return diskMenuEntries }
         let isFile = item.kind == .file || item.kind == .folder
         var entries: [TileDragView.MenuEntry] = []
+        // A folder from disk opens in the panel, as a double-click does, and in
+        // Finder, which a double-click used to do. Finder puts Open first too.
+        if item.kind == .folder {
+            entries.append(TileDragView.MenuEntry(title: "Open", isEnabled: isAvailable, action: onOpen))
+            entries.append(TileDragView.MenuEntry(title: "Open in Finder", isEnabled: isAvailable,
+                                                  action: onOpenInFinder))
+        }
         if isFile {
             entries.append(TileDragView.MenuEntry(title: "Quick Look", isEnabled: isAvailable, action: onQuickLook))
             entries.append(TileDragView.MenuEntry(title: "Get Info", isEnabled: isAvailable, action: onShowInfo))
@@ -189,6 +208,13 @@ struct ShelfItemTile: View {
                                               keyEquivalent: "c",
                                               action: onCopy))
         entries.append(renameEntry)
+        // A folder on disk, as in Finder: "Compress \u{201C}Work\u{201D}" right after Rename,
+        // named by its real name, as its zip is. This tile alone.
+        if item.kind == .folder, let onCompress {
+            entries.append(TileDragView.MenuEntry(title: "Compress \u{201C}\(item.url.lastPathComponent)\u{201D}",
+                                                  isEnabled: isAvailable && !isCopying && !isCompressing,
+                                                  action: onCompress))
+        }
         // A file that can't be found has nothing to send. In a selection, missing
         // files stay behind, as in a drag.
         entries.append(TileDragView.MenuEntry(title: "Share",
@@ -244,6 +270,71 @@ struct ShelfItemTile: View {
         entries.append(TileDragView.MenuEntry(title: removeCount > 1 ? "Remove \(removeCount) Items" : "Remove",
                                               startsGroup: true,
                                               action: onRemoveFromMenu))
+        return entries
+    }
+
+    /// The menu of a tile in a folder on disk opened in the panel: what Finder offers
+    /// for a file in a folder. A folder gets "Open" and "Open in Finder" first; then
+    /// Quick Look, Get Info, Copy and Rename, which renames it on disk, since there's no
+    /// label to keep; Compress for a folder; Share and Send To; then "Add to Shelf",
+    /// set apart; and Convert to PDF for a document, as on the shelf. Nothing about
+    /// how the shelf keeps an item (Pin, Move To, Keep a Copy), and no "Remove", since
+    /// Polka never deletes your files.
+    private var diskMenuEntries: [TileDragView.MenuEntry] {
+        var entries: [TileDragView.MenuEntry] = []
+        if item.kind == .folder {
+            entries.append(TileDragView.MenuEntry(title: "Open", action: onOpen))
+            entries.append(TileDragView.MenuEntry(title: "Open in Finder", action: onOpenInFinder))
+        }
+        entries.append(TileDragView.MenuEntry(title: "Quick Look", startsGroup: item.kind == .folder,
+                                              action: onQuickLook))
+        entries.append(TileDragView.MenuEntry(title: "Get Info", action: onShowInfo))
+        let copyCount = isSelected ? max(copyableSelectionCount, 1) : 1
+        entries.append(TileDragView.MenuEntry(title: copyCount > 1 ? "Copy \(copyCount) Items" : "Copy",
+                                              keyEquivalent: "c",
+                                              action: onCopy))
+        let onRename = onRename
+        entries.append(TileDragView.MenuEntry(title: "Rename", isEnabled: !isConverting && !isCompressing,
+                                              action: { onRename(.file) }))
+        if item.kind == .folder, let onCompress {
+            entries.append(TileDragView.MenuEntry(title: "Compress \u{201C}\(item.url.lastPathComponent)\u{201D}",
+                                                  isEnabled: !isCompressing,
+                                                  action: onCompress))
+        }
+        entries.append(TileDragView.MenuEntry(title: "Share", pointingAtTile: onShare))
+        if isSending {
+            entries.append(TileDragView.MenuEntry(title: "Stop Sending", action: onStopSending))
+        } else if item.kind == .file {
+            let sendCount = isSelected ? max(sendableSelectionCount, 1) : 1
+            var sendTo = TileDragView.MenuEntry(title: sendCount > 1 ? "Send \(sendCount) Items To" : "Send To",
+                                                action: {})
+            let targets = sendTargets
+            let send = onSend
+            sendTo.isShown = { targets() != nil }
+            sendTo.submenu = {
+                (targets() ?? []).map { target in
+                    var entry = TileDragView.MenuEntry(title: target.title, isEnabled: target.isEnabled,
+                                                       startsGroup: target.startsGroup) {
+                        if let peerID = target.peerID { send(peerID) }
+                    }
+                    entry.isHeader = target.isHeader
+                    return entry
+                }
+            }
+            entries.append(sendTo)
+        }
+        let addCount = isSelected ? max(selectionCount, 1) : 1
+        entries.append(TileDragView.MenuEntry(title: addCount > 1 ? "Add \(addCount) Items to Shelf" : "Add to Shelf",
+                                              startsGroup: true,
+                                              action: onAddToShelf))
+        if let onConvertToPDF, PDFConversion.canConvert(item) {
+            let convertCount = isSelected ? max(convertibleSelectionCount, 1) : 1
+            entries.append(TileDragView.MenuEntry(title: convertCount > 1 ? "Convert \(convertCount) Items to PDF"
+                                                                          : "Convert to PDF",
+                                                  isEnabled: !isConverting,
+                                                  startsGroup: true,
+                                                  action: onConvertToPDF))
+        }
         return entries
     }
 
@@ -427,7 +518,7 @@ struct ShelfItemTile: View {
         // redo the panel's focus order, which is slow enough to drop frames while tiles
         // scroll past the pointer.
         .overlay(alignment: .topLeading) {
-            if let removeBadgeCenter {
+            if let removeBadgeCenter, !isOnDisk {
                 deleteButton
                     .position(removeBadgeCenter)
                     .opacity(isHovering ? 1 : 0)
@@ -625,7 +716,9 @@ struct ShelfItemTile: View {
 
     /// The remove button's area in the tile, its invisible margin included.
     private var removeButtonArea: CGRect? {
-        removeBadgeCenter.map {
+        // A tile of a folder on disk has no ×.
+        guard !isOnDisk else { return nil }
+        return removeBadgeCenter.map {
             CGRect(x: $0.x - Self.removeButtonSide / 2, y: $0.y - Self.removeButtonSide / 2,
                    width: Self.removeButtonSide, height: Self.removeButtonSide)
         }

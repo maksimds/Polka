@@ -28,6 +28,11 @@ struct ShelfItemCommands {
     /// Right-click > Move To > a place: the tile, or the whole selection if the tile is
     /// in it, into that shelf folder, or onto the shelf with nil.
     var move: @MainActor (ShelfItem.ID, ShelfItem.ID?) -> Void = { _, _ in }
+    /// Right-click > Open in Finder, on a folder from disk.
+    var openInFinder: @MainActor (ShelfItem.ID) -> Void = { _ in }
+    /// Right-click > Add to Shelf, on a tile of a folder on disk opened in the panel:
+    /// the tile, or the whole selection if the tile is in it.
+    var addToShelf: @MainActor (ShelfItem.ID) -> Void = { _ in }
 }
 
 /// One line in the Send To submenu: a Mac nearby, or a note that can't be chosen,
@@ -79,6 +84,10 @@ struct ShelfRenameActions {
 /// show in `groups`, each starting a new row under its title.
 struct ShelfGridView: View {
     let items: [ShelfItem]
+    /// True while the tiles are a folder on disk's, opened in the panel: they're not
+    /// stored, so they have no × and their menus only offer what fits a file in a
+    /// folder.
+    var isDiskFolder = false
     /// The groups `items` fall into, in order, each starting a new row: the pinned
     /// row, and the order's titled groups. Empty for a plain grid.
     let groups: [ShelfGroup]
@@ -303,6 +312,7 @@ struct ShelfGridView: View {
                       onCompress: action(onCompress, for: item.id),
                       isDropTarget: dropTargetFolderID == item.id,
                       isActive: isActive,
+                      isOnDisk: isDiskFolder,
                       images: images,
                       dragSource: dragSource,
                       onClick: { onClick(item.id, $0) },
@@ -322,6 +332,8 @@ struct ShelfGridView: View {
                       onOpen: { commands.open(item.id) },
                       onQuickLook: { commands.quickLook(item.id) },
                       onShowInfo: { commands.showInfo(item.id) },
+                      onOpenInFinder: { commands.openInFinder(item.id) },
+                      onAddToShelf: { commands.addToShelf(item.id) },
                       copyableSelectionCount: copyableSelectionCount,
                       copyPulses: copyPulses[item.id] ?? 0,
                       onCopy: { commands.copy(item.id) },

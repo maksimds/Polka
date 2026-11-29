@@ -73,6 +73,13 @@ enum FolderArchive {
         fileName(for: folderName, fallback: ShelfStore.newFolderName)
     }
 
+    /// The zip of a folder on disk, as Finder's Compress names it: the folder's whole
+    /// name with ".zip" after it ("Work.zip", "Notes v1.2.zip"), and, when that's taken
+    /// next to the folder, "Work 2.zip", "Work 3.zip" and so on. `attempt` counts from 1.
+    static func zipName(for folderName: String, attempt: Int = 1) -> String {
+        attempt <= 1 ? "\(folderName).zip" : "\(folderName) \(attempt).zip"
+    }
+
     /// The .webloc file for a link: a property list with its address, as Finder
     /// writes one.
     static func weblocData(for url: URL) throws -> Data {

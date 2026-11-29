@@ -15,12 +15,15 @@ final class DropZoneGeometry {
 
 /// The row under the drop zone's box (FR-26): each shelf folder as a small light grey
 /// glass folder with its name under it, so a drag from another app can go straight
-/// into one without opening it. Only there while at least one folder exists. The one
+/// into one without opening it. Folders from disk on the shelf are there too, with
+/// their own icons, for copying into. Only there while at least one folder exists. The one
 /// under the drag swells and lights up, as a folder tile does when tiles are dragged
 /// onto it. In the shelf's order, so pinning a folder brings it to the front; past
 /// what fits, the last place says how many more there are.
 struct DropZoneFolderRow: View {
     let folders: [ShelfItem]
+    /// A folder from disk's picture.
+    let images: ShelfItemImages
     /// The folder under the drag, if any.
     let targetID: ShelfItem.ID?
     let geometry: DropZoneGeometry
@@ -62,7 +65,7 @@ struct DropZoneFolderRow: View {
     private func chip(_ folder: ShelfItem) -> some View {
         let isTarget = folder.id == targetID
         return VStack(spacing: 4) {
-            Image(nsImage: ShelfItemImages.shelfFolderPicture)
+            Image(nsImage: folder.isShelfFolder ? ShelfItemImages.shelfFolderPicture : images.image(for: folder))
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()

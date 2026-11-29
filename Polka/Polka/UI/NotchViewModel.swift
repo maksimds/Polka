@@ -70,6 +70,7 @@ final class NotchViewModel: ObservableObject {
                 // iPhone does. Something added to a folder while the panel is closed
                 // opens it again (`add`).
                 openFolderID = nil
+                leaveDiskFolder()
             } else if state == .addingLink {
                 clearSelection()
             }
@@ -104,6 +105,32 @@ final class NotchViewModel: ObservableObject {
     /// The shelf folder the panel shows (FR-26), or nil for the shelf itself. The
     /// header reads "Polka / Work" while it's open.
     @Published private(set) var openFolderID: ShelfItem.ID?
+
+    /// A folder on disk opened in the panel from its tile, and the folders opened
+    /// inside it since: the panel shows the last one's files as tiles. Nil while the
+    /// panel shows the shelf or a shelf folder.
+    struct DiskPlace: Equatable {
+        /// The folder's tile, on the shelf or in the shelf folder that's open.
+        let rootID: ShelfItem.ID
+        /// That folder first, then each one opened inside it, down to the one shown.
+        var trail: [URL]
+
+        var folder: URL { trail[trail.count - 1] }
+    }
+
+    @Published private(set) var diskPlace: DiskPlace?
+    /// What the folder shown holds, once read. Nil while it's being read.
+    @Published private(set) var diskListing: DiskFolderListing?
+    /// Its tiles in the order chosen for folders on disk (`diskSort`).
+    @Published private(set) var diskItems: [ShelfItem] = []
+    /// "Sort By" for every folder on disk, Name unless changed.
+    @Published private(set) var diskSort: ShelfSort
+    private let saveDiskSort: (ShelfSort) -> Void
+    private let folderWatcher = FolderWatcher()
+    /// The folder `folderWatcher` watches.
+    private var watchedFolder: URL?
+    private var listingTask: Task<Void, Never>?
+    private var reloadTask: Task<Void, Never>?
 
     /// A drag of the shelf's own tiles that's under way.
     struct TileMove: Equatable {
@@ -169,12 +196,16 @@ final class NotchViewModel: ObservableObject {
          converter: PDFConverter? = nil,
          compressor: FolderCompressor? = nil,
          saveSort: @escaping (ShelfSort) -> Void = { ShelfSettings().shelfSort = $0 },
+         diskSort: ShelfSort = ShelfSettings().diskFolderSort,
+         saveDiskSort: @escaping (ShelfSort) -> Void = { ShelfSettings().diskFolderSort = $0 },
          moveSettleDelay: Duration = .milliseconds(150)) {
         self.store = store
         self.copies = copies
         self.converter = converter
         self.compressor = compressor
         self.saveSort = saveSort
+        self.diskSort = diskSort
+        self.saveDiskSort = saveDiskSort
         self.moveSettleDelay = moveSettleDelay
     }
 
@@ -284,7 +315,7 @@ final class NotchViewModel: ObservableObject {
     /// folders and files that can't be found stay behind.
     func itemsToSend(from id: ShelfItem.ID) -> [ShelfItem] {
         let ids = selection.contains(id) ? selection : [id]
-        let chosen = store.items.filter { ids.contains($0.id) && isSendable($0) }
+        let chosen = placeItems.filter { ids.contains($0.id) && isSendable($0) }
         return chosen.filter { $0.id == id } + chosen.filter { $0.id != id }
     }
 
@@ -292,13 +323,13 @@ final class NotchViewModel: ObservableObject {
     /// order: the same as "Send To" leaves in. Empty while no tile is dragged.
     var tileMoveItemsToSend: [ShelfItem] {
         guard let tileMove else { return [] }
-        let byID = Dictionary(store.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(placeItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return tileMove.ids.compactMap { byID[$0] }.filter(isSendable)
     }
 
     /// How many selected tiles "Send To" would offer, for "Send 3 Items To".
     var sendableSelectionCount: Int {
-        store.items.filter { selection.contains($0.id) && isSendable($0) }.count
+        placeItems.filter { selection.contains($0.id) && isSendable($0) }.count
     }
 
     private func isSendable(_ item: ShelfItem) -> Bool {
@@ -352,6 +383,27 @@ final class NotchViewModel: ObservableObject {
     /// row (FR-26); the shelf then opens with that folder in view, pulsing, as a folder
     /// does when tiles are moved into it. Otherwise they go where the panel was showing.
     func handleDrop(_ items: [DroppedItem], intoFolder folderID: ShelfItem.ID? = nil) {
+        // A folder from disk in the drop zone's row: copied into it, as Finder would
+        // put them there, and the shelf opens showing its tile.
+        if let target = diskFolderTile(folderID) {
+            write(items.compactMap(DiskFolderWriter.Piece.init), into: target.urlToOpen())
+            if let message = Self.notAWebLinkMessage(refused: items.filter(\.isRefusedLink).count) {
+                notice = message
+            }
+            let wasOpen = state == .expanded
+            state = .expanded
+            showFolderTookDrop(target.id, shelfWasOpen: wasOpen)
+            return
+        }
+        // Where the panel was showing a folder on disk, into that folder.
+        if folderID == nil, diskPlace != nil {
+            writeIntoDiskFolder(items.compactMap(DiskFolderWriter.Piece.init))
+            if let message = Self.notAWebLinkMessage(refused: items.filter(\.isRefusedLink).count) {
+                notice = message
+            }
+            state = .expanded
+            return
+        }
         let drafts = items.compactMap(ShelfItem.Draft.init)
         let folder = store.folder(folderID)?.id
         if let folder {
@@ -384,7 +436,7 @@ final class NotchViewModel: ObservableObject {
         }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
-            guard let self, self.store.folder(folderID) != nil else { return }
+            guard let self, self.item(folderID) != nil else { return }
             self.copyPulses[folderID, default: 0] += 1
         }
     }
@@ -394,8 +446,22 @@ final class NotchViewModel: ObservableObject {
     /// The shelf folders the drop zone offers in a row under its box (FR-26), in the
     /// shelf's order, so a drag from another app can go straight into one. Empty when
     /// there are none, and then the row isn't there.
+    ///
+    /// Folders from disk on the shelf itself are in the row too, for copying into.
     var dropZoneFolders: [ShelfItem] {
-        store.items(in: nil).filter(\.isShelfFolder)
+        store.items(in: nil).filter { $0.isShelfFolder || isDropTarget(diskFolder: $0) }
+    }
+
+    /// A folder from disk that can take files: one that can be found.
+    private func isDropTarget(diskFolder item: ShelfItem) -> Bool {
+        item.kind == .folder && !store.missingItemIDs.contains(item.id)
+    }
+
+    /// The tile of a folder from disk with this id, on the shelf or in the folder on
+    /// disk the panel shows, if it can take files.
+    private func diskFolderTile(_ id: ShelfItem.ID?) -> ShelfItem? {
+        guard let id, let item = item(id), isDropTarget(diskFolder: item) else { return nil }
+        return item
     }
 
     /// The folder in the drop zone's row that a drag from another app is over. It
@@ -416,7 +482,7 @@ final class NotchViewModel: ObservableObject {
     /// Only looks, so it can be asked during a drop.
     func dropZoneFolder(at point: CGPoint) -> ShelfItem.ID? {
         guard state == .dropReady, let id = dropZoneGeometry.folder(at: point) else { return nil }
-        return store.folder(id)?.id
+        return dropZoneFolders.first { $0.id == id }?.id
     }
 
     // MARK: - Pasting
@@ -425,6 +491,10 @@ final class NotchViewModel: ObservableObject {
     /// thing dropped. The shelf stays open and scrolls to show it. A picture is
     /// saved first (`pasteImage`), since that takes a moment.
     func paste(_ contents: Pasteable) {
+        if diskPlace != nil {
+            pasteIntoDiskFolder(contents)
+            return
+        }
         switch contents {
         case .files(let urls):
             reveal(add(urls.map { ShelfItem.Draft(fileURL: $0) }))
@@ -441,11 +511,36 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
+    /// Paste while a folder on disk is open: into that folder, as a drop there goes.
+    private func pasteIntoDiskFolder(_ contents: Pasteable) {
+        switch contents {
+        case .files(let urls):
+            writeIntoDiskFolder(urls.map(DiskFolderWriter.Piece.copy))
+        case .links(let urls):
+            writeIntoDiskFolder(urls.map { .link($0, title: LinkNaming.title(for: $0, siteName: nil)) })
+        case .text(let text):
+            writeIntoDiskFolder([.text(text)])
+        case .image:
+            break
+        }
+    }
+
     /// "Paste Image": the picture goes into Polka's folder like a photo dragged in from
-    /// Photos, and onto the shelf once it's saved.
+    /// Photos, and onto the shelf once it's saved. While a folder on disk is open, it's
+    /// saved the same way, then moved into that folder.
     func pasteImage(_ image: PastedImage) {
         guard let copies else {
             notice = "Couldn't save the picture, since Polka has no folder to keep it in"
+            return
+        }
+        if diskPlace != nil {
+            Task {
+                guard let file = await copies.savePastedImage(image) else {
+                    notice = "Couldn't save the picture from the clipboard"
+                    return
+                }
+                writeIntoDiskFolder([.move(file)], madeByPolka: [file])
+            }
             return
         }
         let folderID = openFolderID
@@ -502,7 +597,7 @@ final class NotchViewModel: ObservableObject {
 
     /// In shelf order, without files that can't be found, which stay behind as in a drag.
     private func itemsToCopy(_ ids: Set<ShelfItem.ID>) -> [ShelfItem] {
-        store.items.filter { ids.contains($0.id) && !store.missingItemIDs.contains($0.id) && !$0.isShelfFolder }
+        placeItems.filter { ids.contains($0.id) && !store.missingItemIDs.contains($0.id) && !$0.isShelfFolder }
     }
 
     /// What lands on the clipboard is what a drag out drops (`pasteboardWriter`): the
@@ -549,6 +644,12 @@ final class NotchViewModel: ObservableObject {
         guard let url = LinkInput.url(from: text) else {
             return "That doesn't look like a web address"
         }
+        // While a folder on disk is open, the link goes into it as a .webloc file.
+        if diskPlace != nil {
+            writeIntoDiskFolder([.link(url, title: LinkNaming.title(for: url, siteName: nil))])
+            state = .expanded
+            return nil
+        }
         let result = store.add([ShelfItem.Draft(linkURL: url)], in: openFolderID)
         guard let added = result.added.first else {
             return "That link is already \(whereItIs(ShelfItem.Source.link(url).dedupeKey))"
@@ -592,6 +693,12 @@ final class NotchViewModel: ObservableObject {
     /// the next launch as a setting; a shelf folder keeps its own in shelf.json, apart
     /// from the shelf's.
     func chooseSort(_ sort: ShelfSort) {
+        if diskPlace != nil {
+            diskSort = sort
+            saveDiskSort(sort)
+            arrangeDiskItems()
+            return
+        }
         if let folder = shownFolder {
             store.setSort(sort, in: folder.id)
             return
@@ -602,7 +709,7 @@ final class NotchViewModel: ObservableObject {
 
     /// The order of the place the panel shows, as the header's sort button shows it.
     var shownSort: ShelfSort {
-        store.sort(in: shownFolder?.id)
+        diskPlace == nil ? store.sort(in: shownFolder?.id) : diskSort
     }
 
     func dismissNotice() {
@@ -630,9 +737,25 @@ final class NotchViewModel: ObservableObject {
             Log.drop.error("A promised file was dropped, but Polka has no folder to put it in")
             return
         }
-        copies.receive(promises, in: store.folder(folderID)?.id ?? openFolderID) { [weak self] fileName in
+        let failed: @MainActor (String?) -> Void = { [weak self] fileName in
             self?.notice = "Couldn't get \(fileName ?? "a file") from the app it came from"
         }
+        // A folder from disk in the drop zone's row, once written.
+        if let target = diskFolderTile(folderID) {
+            let folder = target.urlToOpen()
+            copies.receive(promises, onFailure: failed) { [weak self] file in
+                self?.write([.move(file)], into: folder, madeByPolka: [file])
+            }
+            return
+        }
+        // Where the panel was showing a folder on disk, into that folder, once written.
+        if folderID == nil, diskPlace != nil {
+            copies.receive(promises, onFailure: failed) { [weak self] file in
+                self?.writeIntoDiskFolder([.move(file)], madeByPolka: [file])
+            }
+            return
+        }
+        copies.receive(promises, in: store.folder(folderID)?.id ?? openFolderID, onFailure: failed)
     }
 
     /// The tile's "Keep a Copy" menu item. Checking it copies the original into
@@ -662,14 +785,14 @@ final class NotchViewModel: ObservableObject {
     /// can't be found, or is already being converted is skipped. In shelf order.
     func documentsToConvert(from id: ShelfItem.ID) -> [ShelfItem.ID] {
         let ids = selection.contains(id) ? selection : [id]
-        return store.items.filter { ids.contains($0.id) && canConvertNow($0) }.map(\.id)
+        return placeItems.filter { ids.contains($0.id) && canConvertNow($0) }.map(\.id)
     }
 
     /// How many selected documents "Convert to PDF" would convert, for the menu's
     /// "Convert 3 Items to PDF".
     var convertibleSelectionCount: Int {
         guard !selection.isEmpty else { return 0 }
-        return store.items.filter { selection.contains($0.id) && canConvertNow($0) }.count
+        return placeItems.filter { selection.contains($0.id) && canConvertNow($0) }.count
     }
 
     /// The tile's "Convert to PDF" menu item. Each PDF lands right after its document;
@@ -679,8 +802,12 @@ final class NotchViewModel: ObservableObject {
         guard let converter else { return }
         let ids = documentsToConvert(from: id)
         guard !ids.isEmpty else { return }
+        let onDisk = diskPlace == nil ? [] : diskItems.filter { ids.contains($0.id) }
         Task {
-            let outcome = await converter.convert(ids)
+            let outcome = onDisk.isEmpty ? await converter.convert(ids) : await converter.convertOnDisk(onDisk)
+            if let first = outcome.placed.first {
+                loadListing(showing: first)
+            }
             if let message = Self.conversionMessage(for: outcome) {
                 notice = message
             }
@@ -720,8 +847,7 @@ final class NotchViewModel: ObservableObject {
     /// selected. As in Finder, the tile being renamed is the only one selected. A file
     /// that can't be found, or is being copied or converted, can't be renamed on disk.
     func beginRenaming(_ id: ShelfItem.ID, _ kind: RenameKind = .label) {
-        guard state == .expanded, tileMove == nil,
-              let item = store.items.first(where: { $0.id == id }) else { return }
+        guard state == .expanded, tileMove == nil, let item = item(id) else { return }
         switch kind {
         case .label:
             break
@@ -757,9 +883,11 @@ final class NotchViewModel: ObservableObject {
 
     /// Renames the file on disk, in the background. The tile shows the new name once
     /// the file has it; a refused name leaves the file alone and says why.
+    /// A tile of a folder on disk has nothing stored to update: the folder is read
+    /// again, and the tile, under its new name, stays selected.
     private func renameFile(_ id: ShelfItem.ID, to name: String) {
-        guard let item = store.items.first(where: { $0.id == id }),
-              let plan = FileRenamer.Plan(item: item) else { return }
+        guard let item = item(id), let plan = FileRenamer.Plan(item: item) else { return }
+        let isOnDisk = store.items.allSatisfy { $0.id != id }
         Task {
             switch await FileRenamer.rename(plan, to: name) {
             case .unchanged:
@@ -767,7 +895,13 @@ final class NotchViewModel: ObservableObject {
             case .refused(let message):
                 notice = message
             case .renamed(let newName, let path, let originalPath):
-                store.fileRenamed(id: id, to: newName, path: path, originalPath: originalPath)
+                if isOnDisk {
+                    let renamed = DiskFolderListing.id(for: plan.file.deletingLastPathComponent()
+                        .appendingPathComponent(newName))
+                    loadListing(selecting: renamed)
+                } else {
+                    store.fileRenamed(id: id, to: newName, path: path, originalPath: originalPath)
+                }
             }
         }
     }
@@ -794,9 +928,16 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: - Shelf folders
 
-    /// The tiles of the place the panel shows: the open shelf folder's, or the shelf's.
+    /// The tiles of the place the panel shows: the open folder on disk's, the open
+    /// shelf folder's, or the shelf's.
     var shownItems: [ShelfItem] {
-        store.items(in: shownFolder?.id)
+        diskPlace == nil ? store.items(in: shownFolder?.id) : diskItems
+    }
+
+    /// Tiles can be put in a new order by hand: in an unsorted place of the shelf's
+    /// own. A folder on disk has no order to save, so its tiles glide back.
+    var canArrangeByHand: Bool {
+        diskPlace == nil && shownSort == .none
     }
 
     /// The open shelf folder, while it's still there.
@@ -817,20 +958,246 @@ final class NotchViewModel: ObservableObject {
     /// "Polka" in the header, while a folder is open: back to the shelf, with the
     /// folder you were in selected and scrolled into view, so you can see where you
     /// were.
+    ///
+    /// From a folder on disk, the same: back to the shelf, with the shelf folder it was
+    /// opened in selected, or its own tile if it was opened on the shelf.
     func closeFolder() {
-        guard let folderID = openFolderID, tileMove == nil else { return }
+        guard tileMove == nil, openFolderID != nil || diskPlace != nil else { return }
+        let rootID = diskPlace?.rootID
         renamingItemID = nil
-        openFolderID = nil
-        selection = store.folder(folderID) == nil ? [] : [folderID]
-        selectionAnchor = selection.first
-        itemToShow = selection.first
+        leaveDiskFolder()
+        let selected: ShelfItem.ID?
+        if let folderID = openFolderID {
+            openFolderID = nil
+            selected = store.folder(folderID)?.id
+        } else {
+            selected = rootID.flatMap { id in store.items.first { $0.id == id }?.id }
+        }
+        selection = selected.map { [$0] } ?? []
+        selectionAnchor = selected
+        itemToShow = selected
+    }
+
+    // MARK: - Folders on disk
+
+    /// Double-click on a folder from disk, on the shelf or in a folder opened from it:
+    /// the panel shows its files as tiles, and the header its path. Nothing stays
+    /// selected, as when Finder opens a folder. A folder that can't be found does
+    /// nothing, as it can't be dragged.
+    func openDiskFolder(_ id: ShelfItem.ID) {
+        guard state == .expanded, tileMove == nil, let item = item(id), item.kind == .folder,
+              !store.missingItemIDs.contains(id) else { return }
+        let folder = item.urlToOpen()
+        renamingItemID = nil
+        clearSelection()
+        itemToShow = nil
+        if var place = diskPlace, diskItems.contains(where: { $0.id == id }) {
+            place.trail.append(folder)
+            diskPlace = place
+        } else {
+            diskPlace = DiskPlace(rootID: id, trail: [folder])
+        }
+        diskListing = nil
+        diskItems = []
+        loadListing()
+    }
+
+    /// "…" in the header: the folder the shown one is in, with the one you were in
+    /// selected. From the folder opened from a tile, back to the place that tile is in.
+    func goUpOneLevel() {
+        guard tileMove == nil else { return }
+        guard var place = diskPlace else {
+            closeFolder()
+            return
+        }
+        renamingItemID = nil
+        guard place.trail.count > 1 else {
+            leaveDiskFolder()
+            selectOnly(store.items.first { $0.id == place.rootID }?.id)
+            return
+        }
+        let left = place.trail.removeLast()
+        diskPlace = place
+        diskListing = nil
+        diskItems = []
+        clearSelection()
+        loadListing(selecting: DiskFolderListing.id(for: left))
+    }
+
+    /// The header's path to the place shown: "Polka", then the open shelf folder, then
+    /// each folder on disk opened from there.
+    var placeTitles: [String] {
+        var titles = ["Polka"]
+        if let folder = shownFolder { titles.append(folder.displayName) }
+        if let place = diskPlace { titles += place.trail.map(\.lastPathComponent) }
+        return titles
+    }
+
+    /// Tells one place from another, so each gets a grid of its own.
+    var placeID: String {
+        diskPlace?.folder.path ?? shownFolder?.id.uuidString ?? "shelf"
+    }
+
+    /// What the open folder on disk shows of all it has, when it can't show it all.
+    var diskListingNote: String? {
+        diskPlace == nil ? nil : diskListing?.cutNote
+    }
+
+    /// The name of the folder on disk the panel shows, if it shows one.
+    var diskFolderName: String? {
+        diskPlace?.folder.lastPathComponent
+    }
+
+    private func selectOnly(_ id: ShelfItem.ID?) {
+        selection = id.map { [$0] } ?? []
+        selectionAnchor = id
+        itemToShow = id
+    }
+
+    /// Back to the place the folder on disk was opened from, forgetting it.
+    private func leaveDiskFolder() {
+        listingTask?.cancel()
+        listingTask = nil
+        reloadTask?.cancel()
+        reloadTask = nil
+        folderWatcher.stop()
+        watchedFolder = nil
+        if diskPlace != nil { diskPlace = nil }
+        if diskListing != nil { diskListing = nil }
+        if !diskItems.isEmpty { diskItems = [] }
+    }
+
+    private func arrangeDiskItems() {
+        diskItems = diskSort.arranged(diskListing?.items ?? [])
+    }
+
+    /// Reads the folder shown, off the main thread, and watches it while it's shown,
+    /// so files coming and going show up. Then selects `selecting`, or scrolls to the
+    /// file at `showing`, if they're there. A folder that can't be read (gone, or
+    /// access refused) says so, and the panel goes up a level.
+    private func loadListing(selecting: ShelfItem.ID? = nil, showing: URL? = nil) {
+        guard let folder = diskPlace?.folder else { return }
+        listingTask?.cancel()
+        listingTask = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try DiskFolderListing.read(folder) }
+            }.value
+            guard !Task.isCancelled, let self, self.diskPlace?.folder == folder else { return }
+            switch result {
+            case .success(let listing):
+                self.diskListing = listing
+                self.arrangeDiskItems()
+                let ids = Set(listing.items.map(\.id))
+                let kept = self.selection.intersection(ids)
+                if kept != self.selection { self.selection = kept }
+                if let selecting, ids.contains(selecting) {
+                    self.selectOnly(selecting)
+                }
+                if let showing, ids.contains(DiskFolderListing.id(for: showing)) {
+                    self.itemToShow = DiskFolderListing.id(for: showing)
+                }
+                if self.watchedFolder != folder {
+                    self.watchedFolder = folder
+                    self.folderWatcher.watch(folder) { [weak self] in self?.diskFolderChanged() }
+                }
+            case .failure(let error):
+                Log.storage.error("Couldn't read a folder: \(error.logCode, privacy: .public)")
+                self.notice = "Couldn't open \(folder.lastPathComponent)"
+                self.goUpOneLevel()
+            }
+        }
+    }
+
+    /// Something in the folder shown changed. Changes often come in bursts (a copy
+    /// writing, an app saving), so it's read again once they've settled a moment.
+    private func diskFolderChanged() {
+        reloadTask?.cancel()
+        reloadTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.loadListing()
+        }
+    }
+
+    /// "Add to Shelf" on a tile of a folder on disk, or tiles dragged from one onto
+    /// "Polka": the tile, or the whole selection if it's in it, onto the shelf itself
+    /// as ordinary tiles pointing at those files. They stay in the folder, and each
+    /// pulses, as a copied tile does, the one sign it worked.
+    func addToShelf(from id: ShelfItem.ID) {
+        addToShelf(selection.contains(id) ? Array(selection) : [id])
+    }
+
+    private func addToShelf(_ ids: [ShelfItem.ID]) {
+        let wanted = Set(ids)
+        let items = diskItems.filter { wanted.contains($0.id) }
+        guard !items.isEmpty else { return }
+        let result = store.add(items.map { ShelfItem.Draft(fileURL: $0.url) }, in: nil)
+        if let message = alreadyOnShelfMessage(for: result.duplicates) {
+            notice = message
+        }
+        for item in items {
+            copyPulses[item.id, default: 0] += 1
+        }
+    }
+
+    /// Puts what was dropped, pasted or chosen into the folder on disk shown, and
+    /// scrolls to the first of it once the folder shows it. `madeByPolka` are files in
+    /// Polka's copy folders (a pasted picture, a promised file) whose folders go once
+    /// they've been moved in.
+    private func writeIntoDiskFolder(_ pieces: [DiskFolderWriter.Piece], madeByPolka: [URL] = []) {
+        guard let folder = diskPlace?.folder else { return }
+        write(pieces, into: folder, madeByPolka: madeByPolka)
+    }
+
+    /// The same for any folder on disk: one in the drop zone's row, or one tiles were
+    /// dragged onto. The panel shows it once it's done only if that folder is open.
+    private func write(_ pieces: [DiskFolderWriter.Piece], into folder: URL, madeByPolka: [URL] = []) {
+        guard !pieces.isEmpty else { return }
+        Task {
+            let outcome = await DiskFolderWriter.write(pieces, into: folder)
+            for file in madeByPolka {
+                copies?.discardCopyFolder(containing: file)
+            }
+            switch outcome.failed.count {
+            case 0: break
+            case 1: notice = "Couldn't copy \(outcome.failed[0]) into \(folder.lastPathComponent)"
+            default: notice = "Couldn't copy \(outcome.failed.count) items into \(folder.lastPathComponent)"
+            }
+            if let first = outcome.written.first, diskPlace?.folder == folder {
+                loadListing(showing: first)
+            }
+        }
+    }
+
+    /// What tiles put into a folder on disk: a file as itself (one that can't be found
+    /// stays behind, as in a drag), a link as a .webloc file named after its tile, text
+    /// as a .txt file. A shelf folder has nothing to put in.
+    private func pieces(for items: [ShelfItem]) -> [DiskFolderWriter.Piece] {
+        items.compactMap { item in
+            switch item.source {
+            case .file:
+                return store.missingItemIDs.contains(item.id) ? nil : .copy(item.urlToOpen())
+            case .link(let url):
+                return .link(url, title: item.displayName)
+            case .text(let text):
+                return .text(text)
+            case .shelfFolder:
+                return nil
+            }
+        }
+    }
+
+    /// "File" in the + menu, while a folder on disk was open: what was picked in the
+    /// Open dialog, copied into that folder.
+    func addFiles(_ urls: [URL], intoDiskFolder folder: URL) {
+        write(urls.map(DiskFolderWriter.Piece.copy), into: folder)
     }
 
     /// "New Folder", from the + menu or a right-click on free space: an empty shelf
     /// folder arrives and its name turns into a field at once, as in Finder. Only on
     /// the shelf itself, since a folder never goes into another.
     func createFolder() {
-        guard state == .expanded, openFolderID == nil else { return }
+        guard canCreateFolder else { return }
         let folder = store.createFolder()
         itemToShow = folder.id
         beginRenaming(folder.id)
@@ -838,7 +1205,7 @@ final class NotchViewModel: ObservableObject {
 
     /// True where "New Folder" is offered: on the open shelf itself.
     var canCreateFolder: Bool {
-        state == .expanded && openFolderID == nil
+        state == .expanded && openFolderID == nil && diskPlace == nil
     }
 
     /// How many tiles each shelf folder holds, for its type line ("3 Items").
@@ -856,7 +1223,7 @@ final class NotchViewModel: ObservableObject {
     /// folder but the open one, A to Z. Empty for a folder, which never goes into
     /// another, and when there's nowhere to go.
     func moveDestinations(for id: ShelfItem.ID) -> [MoveDestination] {
-        guard let item = item(id), !item.isShelfFolder else { return [] }
+        guard diskPlace == nil, let item = item(id), !item.isShelfFolder else { return [] }
         let shelf = item.folderID == nil ? [] : [MoveDestination(folderID: nil, title: "Shelf")]
         let folders = store.items
             .filter { $0.isShelfFolder && $0.id != item.folderID }
@@ -865,30 +1232,45 @@ final class NotchViewModel: ObservableObject {
         return shelf + folders
     }
 
-    /// A shelf folder's "Compress": its tiles in a zip, which lands on the shelf right
-    /// after it. On the open shelf the grid scrolls to it if it's out of sight;
-    /// otherwise the panel opens scrolled to it next time.
+    /// "Compress": a shelf folder's tiles, or a folder on disk, in a zip, which lands
+    /// on the shelf right after it. On the open shelf the grid scrolls to it if it's
+    /// out of sight; otherwise the panel opens scrolled to it next time. A folder on
+    /// disk is named by its real name, as its zip is.
     func compress(_ id: ShelfItem.ID) {
-        guard let compressor, let folder = store.folder(id) else { return }
+        guard let compressor, let folder = item(id), folder.isShelfFolder || folder.kind == .folder else { return }
+        let name = folder.isShelfFolder ? folder.displayName : folder.url.lastPathComponent
+        let isOnDisk = store.items.allSatisfy { $0.id != id }
         Task {
-            switch await compressor.compress(id) {
-            case .added(let zipID):
-                if state == .expanded {
-                    itemToShow = zipID
-                } else {
-                    revealWhenOpened(zipID)
-                }
+            let zipID: ShelfItem.ID
+            switch await (isOnDisk ? compressor.compressOnDisk(folder) : compressor.compress(id)) {
+            case .placed(let zip):
+                // In the open folder, next to the one it was made from.
+                loadListing(showing: zip)
+                return
+            case .added(let added):
+                zipID = added
+            case .keptInPolka(let added):
+                zipID = added
+                notice = "Couldn't save \(FolderArchive.zipName(for: name)) next to its folder, so Polka keeps it"
             case .nothingToCompress:
-                notice = "There's nothing in \(folder.displayName) that can be compressed"
+                notice = "There's nothing in \(name) that can be compressed"
+                return
             case .failed:
-                notice = "Couldn't compress \(folder.displayName)"
+                notice = "Couldn't compress \(name)"
+                return
+            }
+            if state == .expanded {
+                itemToShow = zipID
+            } else {
+                revealWhenOpened(zipID)
             }
         }
     }
 
     /// How many selected tiles "Move To" would move, for "Move 3 Items To".
     var movableSelectionCount: Int {
-        store.items.filter { selection.contains($0.id) && !$0.isShelfFolder }.count
+        guard diskPlace == nil else { return 0 }
+        return store.items.filter { selection.contains($0.id) && !$0.isShelfFolder }.count
     }
 
     /// "Move To" > a place: the tile, or the whole selection if it's in it, folders
@@ -983,7 +1365,7 @@ final class NotchViewModel: ObservableObject {
         if store.missingItemIDs.contains(id) || store.folder(id) != nil {
             return ShelfDragContents(items: store.items.filter { $0.id == id }, staysOnShelf: true)
         }
-        let draggable = store.items.filter {
+        let draggable = placeItems.filter {
             selection.contains($0.id) && !store.missingItemIDs.contains($0.id) && !$0.isShelfFolder
         }
         return ShelfDragContents(items: draggable.filter { $0.id == id } + draggable.filter { $0.id != id },
@@ -992,8 +1374,15 @@ final class NotchViewModel: ObservableObject {
 
     // MARK: - Opening and inspecting
 
+    /// An item on the shelf, or a tile of the folder on disk the panel shows.
     func item(_ id: ShelfItem.ID) -> ShelfItem? {
-        store.items.first { $0.id == id }
+        store.items.first { $0.id == id } ?? diskItems.first { $0.id == id }
+    }
+
+    /// The items the selection and the tiles' menus pick from: the shelf's, or, while
+    /// a folder on disk is open, its tiles.
+    private var placeItems: [ShelfItem] {
+        diskPlace == nil ? store.items : diskItems
     }
 
     /// What a double-click on `id` opens. Nil for a file that can't be found, and for
@@ -1021,7 +1410,7 @@ final class NotchViewModel: ObservableObject {
     /// links and text too, which the share services take as they come.
     func itemsToShare(from id: ShelfItem.ID) -> [ShelfItem] {
         let ids = selection.contains(id) ? selection : [id]
-        let chosen = store.items.filter {
+        let chosen = placeItems.filter {
             ids.contains($0.id) && !store.missingItemIDs.contains($0.id) && !$0.isShelfFolder
         }
         return chosen.filter { $0.id == id } + chosen.filter { $0.id != id }
@@ -1175,7 +1564,7 @@ final class NotchViewModel: ObservableObject {
             }
             return
         }
-        guard shownSort == .none,
+        guard canArrangeByHand,
               let target = target(at: point, moving: tileMove.ids) else { return }
         let edge = gridGeometry.scrollEdge(at: point)
         if edge != scrollEdge {
@@ -1225,7 +1614,7 @@ final class NotchViewModel: ObservableObject {
                             landingFrames: frame.map { Array(repeating: $0, count: tileMove.ids.count) } ?? [],
                             into: into)
         }
-        let target = shownSort == .none ? target(at: point, moving: tileMove.ids) : nil
+        let target = canArrangeByHand ? target(at: point, moving: tileMove.ids) : nil
         let shown = shownItems
         let landedItems = target.map { shown.moving(Set(tileMove.ids), to: $0) } ?? shown
         let landed = landedItems.map(\.id)
@@ -1272,6 +1661,23 @@ final class NotchViewModel: ObservableObject {
         case .folder(let id): folderID = id
         case .shelf: folderID = nil
         }
+        // A folder from disk takes copies: files as themselves, links as .webloc files
+        // and text as .txt files. The tiles stay where they were, and the folder
+        // pulses, as a shelf folder taking tiles does.
+        if let id = folderID, let target = diskFolderTile(id) {
+            let wanted = Set(tileMove.ids)
+            write(pieces(for: placeItems.filter { wanted.contains($0.id) && $0.id != id }), into: target.urlToOpen())
+            copyPulses[id, default: 0] += 1
+            endTileMove()
+            return
+        }
+        // Tiles of a folder on disk dragged onto "Polka" go on the shelf, as "Add to
+        // Shelf" puts them, and stay in the folder too.
+        if diskPlace != nil, folderID == nil {
+            addToShelf(tileMove.ids)
+            endTileMove()
+            return
+        }
         let moved = store.move(Set(tileMove.ids), toFolder: folderID)
         selection.subtract(moved)
         if let folderID, !moved.isEmpty {
@@ -1286,8 +1692,8 @@ final class NotchViewModel: ObservableObject {
     /// a folder never goes into another.
     private func destination(at point: CGPoint, moving ids: [ShelfItem.ID]) -> TileDrop.Into? {
         let moving = Set(ids)
-        guard store.items.contains(where: { moving.contains($0.id) && !$0.isShelfFolder }) else { return nil }
-        if shownFolder != nil,
+        guard placeItems.contains(where: { moving.contains($0.id) && !$0.isShelfFolder }) else { return nil }
+        if shownFolder != nil || diskPlace != nil,
            gridGeometry.backTitleArea.insetBy(dx: -Glass.headerClickMargin, dy: -Glass.headerClickMargin).contains(point) {
             return .shelf
         }
@@ -1295,7 +1701,8 @@ final class NotchViewModel: ObservableObject {
         guard gridGeometry.viewport.contains(point) else { return nil }
         let items = displayedItems
         let placement = gridGeometry.layout.placement(tileCount: items.count, groups: displayedGroups)
-        for (index, item) in items.enumerated() where item.isShelfFolder && !moving.contains(item.id) {
+        for (index, item) in items.enumerated()
+        where (item.isShelfFolder || isDropTarget(diskFolder: item)) && !moving.contains(item.id) {
             if gridGeometry.pictureFrame(ofTile: index, in: placement)?.contains(point) == true {
                 return .folder(item.id)
             }
@@ -1406,6 +1813,18 @@ final class NotchViewModel: ObservableObject {
         case 0: return nil
         case 1: return "That link isn't a web address, so it wasn't added"
         default: return "\(count) links aren't web addresses, so they weren't added"
+        }
+    }
+}
+
+private extension DiskFolderWriter.Piece {
+    /// What a drop puts into a folder on disk. A text of any length fits in a file.
+    init?(_ dropped: DroppedItem) {
+        switch dropped {
+        case .file(let url): self = .copy(url)
+        case .link(let url): self = .link(url, title: LinkNaming.title(for: url, siteName: nil))
+        case .text(let text): self = .text(text)
+        case .promise, .refusedLink: return nil
         }
     }
 }

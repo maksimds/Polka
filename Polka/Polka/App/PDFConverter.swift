@@ -24,13 +24,14 @@ final class PDFConverter {
         /// PDFs Polka keeps in its own folder because the document's folder couldn't
         /// be written to.
         var keptInPolka: [String] = []
+        /// PDFs saved next to documents in a folder opened in the panel, which show up
+        /// there rather than as new tiles.
+        var placed: [URL] = []
     }
 
     private let store: ShelfStore
     private let copies: ShelfCopies
     private let defaultPage: @MainActor () -> PDFRenderer.Page
-    /// How many numbered names to try before giving up on the document's folder.
-    nonisolated private static let maxNameAttempts = 1000
 
     init(store: ShelfStore,
          copies: ShelfCopies,
@@ -59,7 +60,24 @@ final class PDFConverter {
         return outcome
     }
 
-    private func convert(_ item: ShelfItem, into outcome: inout Outcome) async {
+    /// The same for documents in a folder on disk opened in the panel (temporary
+    /// items, not on the shelf): each PDF goes next to its document, where the folder
+    /// shows it, and no tile is added. One whose folder can't be written to is kept in
+    /// Polka and goes on the shelf, as it would from a tile there.
+    func convertOnDisk(_ items: [ShelfItem]) async -> Outcome {
+        let items = items.filter { !store.convertingItemIDs.contains($0.id) }
+        for item in items {
+            store.setConverting(item.id, true)
+        }
+        var outcome = Outcome()
+        for item in items {
+            await convert(item, into: &outcome, addsPlacedTile: false)
+            store.setConverting(item.id, false)
+        }
+        return outcome
+    }
+
+    private func convert(_ item: ShelfItem, into outcome: inout Outcome, addsPlacedTile: Bool = true) async {
         let document = item.urlToOpen()
         let staging: URL
         let scratch: URL
@@ -85,10 +103,18 @@ final class PDFConverter {
 
         // A document that lives in Polka's folder has no folder of yours to go next to.
         let livesInPolka = copies.folderName(containing: document.path) != nil
-        let placed = livesInPolka ? nil : await Self.move(pdf, nextTo: document)
+        let documentName = document.lastPathComponent
+        let placed = livesInPolka ? nil : await NextToFile.move(pdf, into: document.deletingLastPathComponent()) {
+            PDFConversion.pdfName(for: documentName, attempt: $0)
+        }
         let draft: ShelfItem.Draft
         if let placed {
             copies.removeFolder(named: staging.lastPathComponent)
+            guard addsPlacedTile else {
+                Log.storage.info("Converted a document in an open folder to PDF")
+                outcome.placed.append(placed)
+                return
+            }
             draft = ShelfItem.Draft(fileURL: placed)
         } else {
             if !livesInPolka {
@@ -98,32 +124,5 @@ final class PDFConverter {
         }
         Log.storage.info("Converted \(item.title, privacy: .private) to PDF")
         outcome.added += store.add([draft], after: item.id).added.map(\.id)
-    }
-
-    /// Moves the PDF into the document's folder under the first free name ("report.pdf",
-    /// then "report 2.pdf"...). Nil, leaving it where it was, if the folder can't be
-    /// written to: a locked disk, or access refused. Off the main thread, since writing
-    /// to Desktop, Documents or Downloads can wait on macOS asking you for access.
-    nonisolated private static func move(_ pdf: URL, nextTo document: URL) async -> URL? {
-        await Task.detached(priority: .userInitiated) {
-            let fileManager = FileManager.default
-            let folder = document.deletingLastPathComponent()
-            for attempt in 1...maxNameAttempts {
-                let name = PDFConversion.pdfName(for: document.lastPathComponent, attempt: attempt)
-                let destination = folder.appendingPathComponent(name)
-                if fileManager.fileExists(atPath: destination.path) { continue }
-                do {
-                    // Refuses to replace a file that appeared since the check.
-                    try fileManager.moveItem(at: pdf, to: destination)
-                    return destination
-                } catch let error as CocoaError where error.code == .fileWriteFileExists {
-                    continue
-                } catch {
-                    Log.storage.error("Couldn't save a PDF next to its document: \(error.logCode, privacy: .public)")
-                    return nil
-                }
-            }
-            return nil
-        }.value
     }
 }

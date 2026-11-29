@@ -157,4 +157,140 @@ struct FolderCompressTests {
         #expect(model.itemToShow == zip.id)
         #expect(model.canCompress)
     }
+
+    // MARK: - A folder on disk
+
+    /// Unzips `zip` into a new folder in `workspace` and returns the names at its top.
+    private func unzip(_ zip: URL, in workspace: URL) throws -> URL {
+        let unzipped = workspace.appendingPathComponent("unzipped-\(UUID().uuidString)", isDirectory: true)
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", zip.path, unzipped.path]
+        try ditto.run()
+        ditto.waitUntilExit()
+        return unzipped
+    }
+
+    /// "Work" with a file and a folder inside, in its own parent folder.
+    private func makeFolderOnDisk(in workspace: URL) throws -> URL {
+        let parent = workspace.appendingPathComponent("Documents", isDirectory: true)
+        let folder = parent.appendingPathComponent("Work", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Drafts"),
+                                                withIntermediateDirectories: true)
+        try Data("the plan".utf8).write(to: folder.appendingPathComponent("plan.txt"))
+        try Data("a draft".utf8).write(to: folder.appendingPathComponent("Drafts/one.txt"))
+        return folder
+    }
+
+    @Test func aZipIsNamedAfterTheWholeFolderNameAndNumberedWhenTaken() {
+        #expect(FolderArchive.zipName(for: "Work") == "Work.zip")
+        #expect(FolderArchive.zipName(for: "Notes v1.2") == "Notes v1.2.zip")
+        #expect(FolderArchive.zipName(for: "Work", attempt: 2) == "Work 2.zip")
+    }
+
+    @Test func aFolderOnDiskIsZippedNextToItselfAsFinderDoes() async throws {
+        let workspace = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let folder = try makeFolderOnDisk(in: workspace)
+        let copiesFolder = workspace.appendingPathComponent("Copies", isDirectory: true)
+        let store = ShelfStore()
+        store.add([ShelfItem.Draft(text: "on the shelf")])
+        store.add([ShelfItem.Draft(fileURL: folder)])
+        let tile = try #require(store.items.first { $0.kind == .folder })
+        // A label doesn't name the zip: the folder's real name does.
+        store.rename(id: tile.id, to: "Q3 Work")
+        let compressor = FolderCompressor(store: store, copies: ShelfCopies(folder: copiesFolder))
+
+        let outcome = await compressor.compress(tile.id)
+
+        guard case .added(let zipID) = outcome else {
+            Issue.record("Expected a zip, got \(outcome)")
+            return
+        }
+        let zip = try #require(store.items.first { $0.id == zipID })
+        #expect(zip.url.standardizedFileURL == folder.deletingLastPathComponent()
+            .appendingPathComponent("Work.zip").standardizedFileURL)
+        #expect(zip.storageMode == .reference)
+        #expect(store.items(in: nil).map(\.displayName) == ["Q3 Work", "Work.zip", "on the shelf"])
+        #expect(store.compressingItemIDs.isEmpty)
+        // Nothing is left in Polka's folder, and the folder itself is untouched.
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: copiesFolder.path))?.isEmpty ?? true)
+        #expect(try String(contentsOf: folder.appendingPathComponent("plan.txt"), encoding: .utf8) == "the plan")
+
+        // Unzipped, it's the folder as it was, the folder itself at the top.
+        let unzipped = try unzip(zip.url, in: workspace)
+        let inside = unzipped.appendingPathComponent("Work", isDirectory: true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: inside.path).sorted() == ["Drafts", "plan.txt"])
+        #expect(try String(contentsOf: inside.appendingPathComponent("Drafts/one.txt"), encoding: .utf8) == "a draft")
+    }
+
+    @Test func aZipNeverReplacesOneThatsThereAlready() async throws {
+        let workspace = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let folder = try makeFolderOnDisk(in: workspace)
+        let existing = folder.deletingLastPathComponent().appendingPathComponent("Work.zip")
+        try Data("an older zip".utf8).write(to: existing)
+        let store = ShelfStore()
+        store.add([ShelfItem.Draft(fileURL: folder)])
+        let compressor = FolderCompressor(store: store,
+                                          copies: ShelfCopies(folder: workspace.appendingPathComponent("Copies")))
+
+        let outcome = await compressor.compress(store.items[0].id)
+
+        guard case .added(let zipID) = outcome else {
+            Issue.record("Expected a zip, got \(outcome)")
+            return
+        }
+        #expect(store.items.first { $0.id == zipID }?.url.lastPathComponent == "Work 2.zip")
+        #expect(try String(contentsOf: existing, encoding: .utf8) == "an older zip")
+    }
+
+    @Test func aFolderWhoseParentCantBeWrittenToHasItsZipKeptInPolka() async throws {
+        let workspace = try temporaryFolder()
+        let folder = try makeFolderOnDisk(in: workspace)
+        let parent = folder.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: parent.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent.path)
+            try? FileManager.default.removeItem(at: workspace)
+        }
+        let copiesFolder = workspace.appendingPathComponent("Copies", isDirectory: true)
+        let store = ShelfStore()
+        store.add([ShelfItem.Draft(fileURL: folder)])
+        let model = NotchViewModel(store: store,
+                                   compressor: FolderCompressor(store: store, copies: ShelfCopies(folder: copiesFolder)))
+        model.state = .expanded
+
+        model.compress(store.items[0].id)
+        for _ in 0..<200 where model.itemToShow == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        let zip = try #require(store.items.first { $0.title == "Work.zip" })
+        #expect(zip.storageMode == .copy)
+        #expect(ShelfCopies(folder: copiesFolder).folderName(containing: zip.url.path) != nil)
+        #expect(model.notice == "Couldn't save Work.zip next to its folder, so Polka keeps it")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path) == ["Work"])
+    }
+
+    @Test func aFolderThatCantBeFoundIsntCompressed() async throws {
+        let workspace = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let folder = try makeFolderOnDisk(in: workspace)
+        let store = ShelfStore()
+        store.add([ShelfItem.Draft(fileURL: folder)])
+        try FileManager.default.removeItem(at: folder)
+        let model = NotchViewModel(store: store,
+                                   compressor: FolderCompressor(store: store,
+                                                                copies: ShelfCopies(folder: workspace.appendingPathComponent("Copies"))))
+        model.state = .expanded
+
+        model.compress(store.items[0].id)
+        for _ in 0..<200 where model.notice == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        #expect(model.notice == "Couldn't compress Work")
+        #expect(store.items.count == 1)
+    }
 }

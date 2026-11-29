@@ -33,6 +33,8 @@ struct NotchView: View {
     @State private var isGearHovered = false
     /// "Polka" in the header, while it's the way back from a shelf folder.
     @State private var isBackHovered = false
+    /// "…" in the header, the way up a level from a folder opened in a folder.
+    @State private var isUpHovered = false
 
     /// How much the closed notch swells just before it opens.
     private static let hoverGrowth = CGSize(width: 14, height: 4)
@@ -191,7 +193,7 @@ struct NotchView: View {
     /// The + menu's "Folder". Nil inside a shelf folder, since folders are only made
     /// on the shelf itself.
     private var addFolderAction: (@MainActor () -> Void)? {
-        guard model.shownFolder == nil else { return nil }
+        guard model.shownFolder == nil, model.diskPlace == nil else { return nil }
         return addFolder
     }
 
@@ -220,6 +222,14 @@ struct NotchView: View {
     private var expandedContent: some View {
         VStack(spacing: 8) {
             shelf
+            // A folder on disk with more in it than the panel shows says so.
+            if let note = model.diskListingNote {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+            }
             // Below the grid so it never covers a tile, and tiles don't shift under the pointer.
             if let receiving = model.nearbyReceiving.first {
                 NearbyReceivingBanner(receiving: receiving) { model.cancelReceiving(receiving.id) }
@@ -246,10 +256,10 @@ struct NotchView: View {
     private var shelf: some View {
         ZStack {
             place
-                .id(model.shownFolder?.id)
+                .id(model.placeID)
                 .transition(placeTransition)
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeOut(duration: 0.2), value: model.shownFolder?.id)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeOut(duration: 0.2), value: model.placeID)
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { [geometry = model.gridGeometry] frame in
@@ -257,16 +267,20 @@ struct NotchView: View {
         }
     }
 
-    /// The tiles of one place, the shelf or a shelf folder, or the line for an empty one.
+    /// The tiles of one place, the shelf, a shelf folder or a folder on disk, or the
+    /// line for an empty one. A folder on disk shows nothing for the moment it's read.
     @ViewBuilder
     private var place: some View {
         Group {
-            if model.shownItems.isEmpty {
-                Text("Drag a file or link here")
+            if model.diskPlace != nil, model.diskListing == nil {
+                Color.clear
+            } else if model.shownItems.isEmpty {
+                Text(model.diskPlace == nil ? "Drag a file or link here" : "This folder is empty")
                     .foregroundStyle(.white.opacity(0.6))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ShelfGridView(items: model.displayedItems,
+                              isDiskFolder: model.diskPlace != nil,
                               groups: model.displayedGroups,
                               isActive: isOpen,
                               missingItemIDs: store.missingItemIDs,
@@ -350,18 +364,24 @@ struct NotchView: View {
         .padding(.horizontal, Self.sideInset)
     }
 
-    /// "Polka", or "Polka / Work" while a shelf folder is open, where "Polka" is the way
-    /// back. Never squeezed by its column: it runs on to the right, and a long folder
-    /// name is cut short before it reaches the notch.
+    /// "Polka", or "Polka / Work" while a folder is open (a shelf folder, or a folder
+    /// from disk), where "Polka" is the way back. Deeper than that, "Polka / … / Drafts",
+    /// where "…" goes up a level: there's only room for so much left of the notch.
+    /// Never squeezed by its column: it runs on to the right, and a long folder name
+    /// is cut short before it reaches the notch.
     private var nameLabel: some View {
-        HStack(spacing: 5) {
-            if let folder = model.shownFolder {
+        let titles = model.placeTitles
+        return HStack(spacing: 5) {
+            if titles.count > 1 {
                 backButton
-                GlassTitle(text: "/")
-                    .opacity(0.5)
+                pathSlash
+                if titles.count > 2 {
+                    upButton(to: titles[titles.count - 2])
+                    pathSlash
+                }
+                GlassTitle(text: Self.shortName(titles[titles.count - 1]), truncates: true)
                     .allowsHitTesting(false)
-                GlassTitle(text: folder.displayName, truncates: true)
-                    .allowsHitTesting(false)
+                    .accessibilityLabel(titles[titles.count - 1])
                     .accessibilityAddTraits(.isHeader)
             } else {
                 GlassTitle(text: "Polka")
@@ -369,7 +389,44 @@ struct NotchView: View {
             }
         }
         .frame(width: nameWidth, height: model.notchSize.height, alignment: .leading)
-        .animation(.easeOut(duration: 0.15), value: model.shownFolder?.id)
+        .animation(.easeOut(duration: 0.15), value: model.placeID)
+    }
+
+    /// The most of a folder's name the header shows, before "…".
+    static let shortNameLength = 6
+
+    /// A folder's name as the header shows it: its first six characters and "…", so
+    /// "Projects" reads "Projec…". VoiceOver still reads the whole name.
+    static func shortName(_ name: String) -> String {
+        name.count > shortNameLength ? String(name.prefix(shortNameLength)) + "\u{2026}" : name
+    }
+
+    private var pathSlash: some View {
+        GlassTitle(text: "/")
+            .opacity(0.5)
+            .allowsHitTesting(false)
+    }
+
+    /// "…", for the folders between "Polka" and the one shown: up a level, to the one
+    /// the shown folder is in. Glows under the pointer like "Polka".
+    private func upButton(to parent: String) -> some View {
+        Button {
+            model.goUpOneLevel()
+        } label: {
+            GlassHeaderGlyph(height: model.notchSize.height,
+                             isGlowing: isUpHovered && isOpen,
+                             gloss: GlassTitle.gloss) {
+                Text("\u{2026}")
+                    .font(GlassTitle.font)
+            }
+            .fixedSize()
+            .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Back to \(parent)")
+        .overlay {
+            HeaderHoverArea(isActive: isOpen) { isUpHovered = $0 }
+        }
     }
 
     /// The shelf folder dragged tiles would go into, if any.
@@ -468,6 +525,7 @@ struct NotchView: View {
             let folders = model.dropZoneFolders
             if !folders.isEmpty {
                 DropZoneFolderRow(folders: folders,
+                                  images: images,
                                   targetID: model.dropZoneFolderID,
                                   geometry: model.dropZoneGeometry,
                                   width: model.expandedSize.width - 32)
@@ -490,8 +548,13 @@ struct NotchView: View {
     /// folder. Over the box, where the panel was showing: the shelf, or the shelf
     /// folder still open, as it is while Settings holds the shelf open.
     private var dropZoneLine: String {
-        if let id = model.dropZoneFolderID, let folder = store.folder(id) {
-            return "Release to add to \(folder.displayName)"
+        if let id = model.dropZoneFolderID, let folder = model.item(id) {
+            // A folder from disk takes copies; a shelf folder takes the things themselves.
+            return folder.isShelfFolder ? "Release to add to \(folder.displayName)"
+                                        : "Release to copy into \(folder.displayName)"
+        }
+        if let name = model.diskFolderName {
+            return isBoxTargeted ? "Release to copy into \(name)" : "Drop into \(name)"
         }
         guard let folder = model.shownFolder else { return isBoxTargeted ? "Release to add" : "Drop here" }
         return isBoxTargeted ? "Release to add to \(folder.displayName)" : "Drop into \(folder.displayName)"
