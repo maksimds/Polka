@@ -116,5 +116,14 @@ Click the tray icon in the menu bar and choose **Open at Login**, or turn it on 
 ### More than one screen
 The shelf follows your pointer to whichever screen you're using.
 
+### Get help
+Click Polka's icon in the Dock, then open the **Help** menu at the top of your screen:
+- **Polka Help** (or **Command-? (⌘?)**) opens a guide to everything in this list, with a search box. You can also type in the Help menu's search box, and matching help topics show up under the menu items.
+- **Keyboard Shortcuts** lists every key that works with the shelf.
+- **What's New in Polka** shows what changed in each version.
+- **Report an Issue** opens a page on GitHub where you can describe a problem you ran into.
+
+To see which version you have, choose **Polka** › **About Polka**.
+
 ### Quit
 Click the tray icon in the menu bar and choose **Quit**.
