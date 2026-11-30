@@ -61,6 +61,7 @@ final class NotchViewModel: ObservableObject {
             if state != .expanded {
                 finishDissolving(dissolvingItemIDs)
                 dust.clear()
+                dustSettlesAt = nil
             }
             if state == .collapsed {
                 clearSelection()
@@ -161,6 +162,13 @@ final class NotchViewModel: ObservableObject {
     private var dissolvedItemIDs: Set<ShelfItem.ID> = []
     private var isFinishingDissolve = false
     private var gapTask: Task<Void, Never>?
+    /// When the last removed tile's dust will have risen and faded. The controller keeps
+    /// the shelf open until then, wherever the pointer is, since Remove in a right-click
+    /// menu is often chosen with the pointer below the shelf, and collapsing at once
+    /// cut the dust short. Not published: nothing is drawn from it.
+    private(set) var dustSettlesAt: ContinuousClock.Instant?
+    /// True while removed tiles are turning to dust on the open shelf.
+    var isDustRising: Bool { dustSettlesAt.map { ContinuousClock.now < $0 } ?? false }
     /// How long a removed tile may take to hand over its picture before it leaves anyway.
     private static let dissolveTimeout: Duration = .milliseconds(250)
     /// How long the grid's tiles take to close the gap, so the slow reflow covers it.
@@ -1430,6 +1438,10 @@ final class NotchViewModel: ObservableObject {
             return
         }
         dissolvingItemIDs.formUnion(leaving)
+        // The tiles hand their pictures over within a frame or two, so the dust ends
+        // about this long from now. A later removal pushes it back.
+        let settles = ContinuousClock.now + .seconds(DustMetalView.duration)
+        dustSettlesAt = max(dustSettlesAt ?? settles, settles)
         // In case a tile never gets to take its picture, it leaves anyway.
         Task { [weak self] in
             try? await Task.sleep(for: Self.dissolveTimeout)
