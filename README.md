@@ -107,6 +107,9 @@ In Settings, under **Appearance**:
 
 If **Reduce transparency** is on in your Mac's Accessibility settings, the shelf stays solid.
 
+### Keep your display awake
+Click the coffee cup just left of the notch on the open shelf. It turns brown with a puff of steam, and your Mac's display stays awake until you click it again, the same as running `caffeinate -d` in Terminal. Quitting Polka lets the display sleep again, and the cup is off each time Polka starts. It's on the shelf itself, not inside a folder.
+
 ### Settings
 Click the tray icon in the menu bar and choose **Settings**, or click the gear at the top right of the shelf. The **General** tab is where you change how the shelf looks, how quickly it opens, how close to the notch your pointer needs to be, and where screenshots go. The **Nearby Sharing** tab is for sending to other Macs.
 

@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var helpSearch: HelpSearch?
     /// Nearby Sharing's discovery, running while its Settings switch is on.
     private lazy var nearby = NearbyService()
+    /// The header's coffee cup: keeps the display awake with `caffeinate -d` (FR-28).
+    private let caffeinator = Caffeinator()
 
     /// Settings opens on the built-in screen, below the shelf, which opens with it and
     /// stays open until Settings closes, so changes to its look show as they're made.
@@ -39,6 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let screen = NotchGeometry.settingsScreen()
         let shelfBottom = notchController?.openForSettings(on: screen)
         controller.show(on: screen, below: shelfBottom)
+    }
+
+    /// caffeinate would end by itself once Polka is gone (`-w`); this ends it at once.
+    func applicationWillTerminate(_ notification: Notification) {
+        caffeinator.stop()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -93,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                               share: share,
                                               fileChooser: fileChooser,
                                               nearby: nearby,
+                                              caffeinator: caffeinator,
                                               openSettings: { [weak self] in self?.showSettings() })
         controller.start()
         notchController = controller

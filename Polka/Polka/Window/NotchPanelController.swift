@@ -17,6 +17,8 @@ final class NotchPanelController {
     /// Moves files from nearby Macs on to the "Save new files to" folder.
     private let copies: CopyKeeper?
     private let model: NotchViewModel
+    /// The header's coffee cup: `caffeinate -d` on or off.
+    private let caffeinator: Caffeinator
     private let dragMonitor = GlobalDragMonitor()
     private let dragSource: ShelfDragSource
     /// Cmd-V and Cmd-C over the open shelf, on only while the pointer is over it.
@@ -95,8 +97,10 @@ final class NotchPanelController {
          share: ShareController,
          fileChooser: FileChooser,
          nearby: NearbyService? = nil,
+         caffeinator: Caffeinator,
          openSettings: @escaping @MainActor () -> Void) {
         self.store = store
+        self.caffeinator = caffeinator
         self.images = images
         self.quickLook = quickLook
         self.share = share
@@ -115,6 +119,7 @@ final class NotchPanelController {
                                defer: false)
         let hostingView = NSHostingView(rootView: NotchView(model: model,
                                                             store: store,
+                                                            caffeinator: caffeinator,
                                                             images: images,
                                                             dragSource: dragSource,
                                                             openSettings: { [weak self] in
