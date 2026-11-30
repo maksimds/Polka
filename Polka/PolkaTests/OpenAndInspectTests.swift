@@ -7,35 +7,13 @@ import Testing
 /// Double-click to open (FR-9), and the files Quick Look and Get Info act on.
 @MainActor
 struct OpenAndInspectTests {
-    private let copy = URL(fileURLWithPath: "/tmp/Polka/Copies/1/report.txt")
-
-    /// A shelf with one file, made into a kept copy of `/tmp/originals/report.txt`.
-    private func keptCopy() -> ShelfItem {
-        let store = ShelfStore()
-        store.add([ShelfItem.Draft(fileURL: URL(fileURLWithPath: "/tmp/originals/report.txt"))])
-        store.useCopy(id: store.items[0].id, at: copy)
-        return store.items[0]
-    }
-
     // MARK: - What opens
 
     @Test func aReferenceOpensItsOwnFile() {
         let store = ShelfStore()
         store.add([ShelfItem.Draft(fileURL: URL(fileURLWithPath: "/tmp/report.txt"))])
 
-        #expect(store.items[0].urlToOpen(fileExists: { _ in true }).path == "/tmp/report.txt")
-    }
-
-    @Test func aKeptCopyOpensItsOriginalWhileItCanBeFound() {
-        let item = keptCopy()
-
-        #expect(item.urlToOpen(fileExists: { _ in true }).path == "/tmp/originals/report.txt")
-    }
-
-    @Test func aKeptCopyOpensTheCopyOnceTheOriginalIsGone() {
-        let item = keptCopy()
-
-        #expect(item.urlToOpen(fileExists: { _ in false }).path == copy.path)
+        #expect(store.items[0].url.path == "/tmp/report.txt")
     }
 
     @Test func aLinkOpensItsAddress() {
@@ -43,7 +21,7 @@ struct OpenAndInspectTests {
         let link = URL(string: "https://github.com/apple/swift")!
         store.add([ShelfItem.Draft(linkURL: link)])
 
-        #expect(store.items[0].urlToOpen() == link)
+        #expect(store.items[0].url == link)
     }
 
     // MARK: - What Quick Look and Get Info show

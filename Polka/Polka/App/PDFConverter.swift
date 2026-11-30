@@ -5,7 +5,7 @@ import Foundation
 ///
 /// The PDF is saved next to the file the tile opens, like Finder's "Convert Image",
 /// so it stays on disk when the tile is removed. A file that only lives in Polka's
-/// folder (a promised file, or a kept copy whose original is gone) gets its PDF saved
+/// folder (a copy it couldn't save anywhere of yours) gets its PDF saved
 /// to the "Save new files to" folder instead (`FileSaver`), and so does one whose
 /// folder can't be written to; if that fails too, Polka keeps it as one of its copies.
 /// A name that's taken gets the next number ("report 2.pdf"); nothing is ever
@@ -89,7 +89,7 @@ final class PDFConverter {
     }
 
     private func convert(_ item: ShelfItem, into outcome: inout Outcome, addsPlacedTile: Bool = true) async {
-        let document = item.urlToOpen()
+        let document = item.url
         let staging: URL
         let scratch: URL
         do {

@@ -94,7 +94,6 @@ struct ShelfGridView: View {
     /// False while the panel is closed or a drag out is running; the grid stays built.
     let isActive: Bool
     let missingItemIDs: Set<ShelfItem.ID>
-    let copyingItemIDs: Set<ShelfItem.ID>
     let convertingItemIDs: Set<ShelfItem.ID>
     /// How a Send To is going, for the sending tiles' detail lines.
     var sendingLabels: [ShelfItem.ID: String] = [:]
@@ -141,7 +140,6 @@ struct ShelfGridView: View {
     /// A removed tile has handed its picture to the dust, and can leave the shelf.
     let onDissolved: @MainActor (ShelfItem.ID) -> Void
     let onTogglePinned: @MainActor (ShelfItem.ID) -> Void
-    let onToggleKeepCopy: (@MainActor (ShelfItem.ID) -> Void)?
     /// How many selected documents "Convert to PDF" would convert.
     let convertibleSelectionCount: Int
     /// How many selected tiles "Copy" would copy.
@@ -303,7 +301,6 @@ struct ShelfGridView: View {
     private func tile(for item: ShelfItem) -> ShelfItemTile {
         ShelfItemTile(item: item,
                       isAvailable: !missingItemIDs.contains(item.id),
-                      isCopying: copyingItemIDs.contains(item.id),
                       isConverting: convertingItemIDs.contains(item.id),
                       isSelected: selection.contains(item.id),
                       isLifted: hiddenItemIDs.contains(item.id),
@@ -326,7 +323,6 @@ struct ShelfGridView: View {
                       onDissolve: { dissolve(item.id, picture: $0, scale: $1) },
                       selectionCount: selection.count,
                       onTogglePinned: { onTogglePinned(item.id) },
-                      onToggleKeepCopy: action(onToggleKeepCopy, for: item.id),
                       convertibleSelectionCount: convertibleSelectionCount,
                       onConvertToPDF: action(onConvertToPDF, for: item.id),
                       onOpen: { commands.open(item.id) },

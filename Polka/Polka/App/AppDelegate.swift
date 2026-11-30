@@ -55,6 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keeper.saver = saver
             keeper.start()
             copyKeeper = keeper
+            // Kept copies from before Keep a Copy was removed: back to their originals,
+            // or on to the save folder.
+            Task { await keeper.retireKeptCopies() }
             // PDFs are drawn in a copy folder before they move next to their documents.
             pdfConverter = PDFConverter(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
             // A shelf folder's zip is laid out and made in copy folders too.

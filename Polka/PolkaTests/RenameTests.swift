@@ -146,22 +146,6 @@ struct RenameTests {
         #expect(store.items[0].displayName == "Mine")
     }
 
-    @Test func theNameStaysThroughKeepingACopyAndGoingBack() throws {
-        try withTemporaryFolder { folder in
-            let original = try makeFile("draft.txt", in: folder)
-            let copy = try makeFile("copy-of-draft.txt", in: folder)
-            let store = ShelfStore()
-            store.add([ShelfItem.Draft(fileURL: original)])
-            let id = store.items[0].id
-            store.rename(id: id, to: "Essay")
-
-            #expect(store.useCopy(id: id, at: copy))
-            #expect(store.items[0].displayName == "Essay")
-            #expect(store.useOriginal(id: id))
-            #expect(store.items[0].displayName == "Essay")
-        }
-    }
-
     @Test func sortingByNameUsesTheGivenName() {
         let store = ShelfStore(sort: .name)
         store.add(["apple.txt", "banana.txt", "cherry.txt"].map {

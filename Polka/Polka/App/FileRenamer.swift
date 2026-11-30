@@ -2,11 +2,8 @@ import Foundation
 
 /// Renames an item's file or folder on disk, for "Rename File" and "Rename Folder".
 ///
-/// The real file is renamed, the one opening the tile opens: a kept copy's original
-/// while it can be found, otherwise the item's own file. A kept copy's copy gets the
-/// new name too, so a drag out drops it under the name you gave. A file with no
-/// original (a promised file, a pasted picture, a screenshot) only has its copy in
-/// Polka's folder, and that's what is renamed.
+/// The item's own file is renamed: the file it points at, or, for a copy Polka keeps
+/// because it couldn't be saved anywhere of yours, that copy in Polka's folder.
 ///
 /// The work happens off the main thread: in Desktop, Documents or Downloads, macOS
 /// may first ask for access, and the rename waits for that answer.
@@ -15,36 +12,21 @@ enum FileRenamer {
     struct Plan: Sendable, Equatable {
         /// The file whose name changes, and whose name the rules compare against.
         let file: URL
-        /// True when `file` is a kept copy's original, not the item's own file.
-        let isOriginal: Bool
-        /// The item's copy in Polka's folder, renamed along with its original. Nil for
-        /// a reference, or a copy whose original is gone (then `file` is the copy).
-        let copy: URL?
         let isFolder: Bool
 
         /// Nil for links and text, which have no file.
-        init?(item: ShelfItem, fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
+        init?(item: ShelfItem) {
             guard case .file(let path, _) = item.source else { return nil }
             isFolder = item.kind == .folder
-            let own = URL(fileURLWithPath: path)
-            if let original = item.original, fileExists(original.path) {
-                file = URL(fileURLWithPath: original.path)
-                isOriginal = true
-                copy = own
-            } else {
-                file = own
-                isOriginal = false
-                copy = nil
-            }
+            file = URL(fileURLWithPath: path)
         }
     }
 
     enum Outcome: Equatable {
         /// Nothing typed, or the same name.
         case unchanged
-        /// Where the item's own file is now (nil if it didn't move), and a kept copy's
-        /// original (nil unless it was the one renamed).
-        case renamed(name: String, path: String?, originalPath: String?)
+        /// Where the item's file is now.
+        case renamed(name: String, path: String)
         /// The file keeps its name; the panel shows this.
         case refused(String)
     }
@@ -75,22 +57,7 @@ enum FileRenamer {
             return .refused(message(for: error, oldName: oldName, newName: name))
         }
 
-        guard plan.isOriginal else {
-            return .renamed(name: name, path: destination.path, originalPath: nil)
-        }
-        // The copy sits alone in its own folder, so its new name is free. If it can't be
-        // renamed anyway, it keeps the old name, which only shows when dragged out.
-        var copyPath: String?
-        if let copy = plan.copy {
-            let copyDestination = copy.deletingLastPathComponent().appendingPathComponent(name)
-            do {
-                try move(copy, to: copyDestination)
-                copyPath = copyDestination.path
-            } catch {
-                Log.app.error("Couldn't rename a kept copy: \(error.logCode, privacy: .public), \(error.localizedDescription, privacy: .private)")
-            }
-        }
-        return .renamed(name: name, path: copyPath, originalPath: destination.path)
+        return .renamed(name: name, path: destination.path)
     }
 
     /// Renames through a file coordinator, so an app that has the file open (TextEdit,

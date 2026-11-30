@@ -655,7 +655,7 @@ final class NotchPanelController {
     /// written for it (`TextPreviewFile`).
     private func show(_ items: [ShelfItem]) {
         let files = items.compactMap { item -> URL? in
-            guard case .text(let text) = item.source else { return item.urlToOpen() }
+            guard case .text(let text) = item.source else { return item.url }
             return TextPreviewFile.write(text, named: item.displayName, id: item.id)
         }
         guard !files.isEmpty else { return }

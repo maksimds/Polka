@@ -253,7 +253,7 @@ enum NearbyOutgoingItem: Equatable {
             return .link(url)
         case .file:
             guard shelfItem.kind == .file else { return nil }
-            let url = shelfItem.urlToOpen()
+            let url = shelfItem.url
             guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
                   values.isRegularFile == true, let size = values.fileSize else { return nil }
             return .file(url: url, name: url.lastPathComponent, size: Int64(size))

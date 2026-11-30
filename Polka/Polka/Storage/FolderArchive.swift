@@ -2,7 +2,7 @@ import Foundation
 
 /// What "Compress" puts in a shelf folder's zip (FR-26), worked out from its tiles
 /// without touching the disk: each file or folder as itself, under its real name (the
-/// file a drag out would drop, a kept copy's original while it can be found); each
+/// file a drag out would drop); each
 /// link as a .webloc file, as Finder makes when a link is dragged into a folder; and
 /// each text as a .txt file, both named after the tile. Files that can't be found stay
 /// out, as they stay behind in a drag. Two entries never share a name: the second
@@ -37,7 +37,7 @@ enum FolderArchive {
             let planned: (name: String, content: Content)
             switch item.source {
             case .file:
-                let url = item.urlToOpen(fileExists: fileExists)
+                let url = item.url
                 guard !isMissing(item.id), fileExists(url.path) else { continue }
                 planned = (url.lastPathComponent, .file(url))
             case .link(let url):

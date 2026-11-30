@@ -86,23 +86,6 @@ struct ShareTests {
         #expect(objects[2] as? String == "Hello\nthere")
     }
 
-    /// The real file, as with opening and Quick Look, while it can be found.
-    @Test func aKeptCopySharesItsOriginal() throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ShareTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let original = folder.appendingPathComponent("report.txt")
-        try Data().write(to: original)
-        let store = ShelfStore()
-        store.add([ShelfItem.Draft(fileURL: original)])
-        store.useCopy(id: store.items[0].id, at: URL(fileURLWithPath: "/tmp/Polka/Copies/1/report.txt"))
-
-        let objects = ShareController.objects(for: store.items)
-
-        #expect((objects.first as? URL)?.path == original.path)
-    }
-
     /// A link saved before links had to be web addresses isn't handed on.
     @Test func aLinkThatIsNotAWebAddressStaysOut() throws {
         var item = try #require({

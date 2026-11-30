@@ -14,7 +14,8 @@ struct ShelfLocations {
         folder.appendingPathComponent("Previews", isDirectory: true)
     }
 
-    /// Polka's own duplicates: kept copies and files that apps hand over by promise.
+    /// Polka's own files: what it makes or receives, while it's made, and what couldn't
+    /// go to the "Save new files to" folder (see `ShelfCopies`).
     var copiesFolder: URL {
         folder.appendingPathComponent("Copies", isDirectory: true)
     }

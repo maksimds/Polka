@@ -344,18 +344,6 @@ struct NearbyOutgoingFileTests {
         #expect(prepared.map(\.item) == [.file(url: url, name: "report.pdf", size: 1_000)])
     }
 
-    @Test func aKeptCopySendsItsOriginalWhileItsThere() throws {
-        let scratch = try Scratch()
-        defer { scratch.remove() }
-        let original = try scratch.file("original.txt", bytes: Data("real".utf8))
-        let copy = try scratch.file("copy.txt", bytes: Data("old copy".utf8))
-        var item = fileItem(copy)
-        item.storageMode = .copy
-        item.original = ShelfItem.Original(path: original.path, bookmark: nil)
-        let prepared = try NearbyOutgoingItem.prepare([item])
-        #expect(prepared.map(\.item) == [.file(url: original, name: "original.txt", size: 4)])
-    }
-
     @Test func moreThanOneGigabyteIsTooLarge() throws {
         let scratch = try Scratch()
         defer { scratch.remove() }

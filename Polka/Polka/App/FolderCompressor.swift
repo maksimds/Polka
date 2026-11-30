@@ -19,7 +19,7 @@ import Foundation
 /// itself, and the zip goes next to it ("Work.zip", then "Work 2.zip"), as Finder
 /// leaves it, by way of a copy folder so a half-made zip never shows up there. The
 /// zip's tile points at it and leaves it on disk when removed. A folder that only
-/// lives in Polka's folder (a kept copy whose original is gone) has its zip go to the
+/// lives in Polka's folder (a copy it couldn't save anywhere of yours) has its zip go to the
 /// save folder instead, and so does one whose own folder can't be written to; if that
 /// fails too, Polka keeps it.
 @MainActor
@@ -120,11 +120,11 @@ final class FolderCompressor {
         return await compressFolderOnDisk(item, addsPlacedTile: false)
     }
 
-    /// A folder on disk: the one its tile opens (a kept copy's original while it can be
-    /// found), zipped as it is, under its real name, not the tile's label.
+    /// A folder on disk: the one its tile points at, zipped as it is, under its real
+    /// name, not the tile's label.
     private func compressFolderOnDisk(_ item: ShelfItem, addsPlacedTile: Bool = true) async -> Outcome {
-        guard !store.missingItemIDs.contains(item.id), !store.copyingItemIDs.contains(item.id) else { return .failed }
-        let folder = item.urlToOpen()
+        guard !store.missingItemIDs.contains(item.id) else { return .failed }
+        let folder = item.url
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
               isDirectory.boolValue else { return .failed }

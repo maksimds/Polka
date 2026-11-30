@@ -209,10 +209,6 @@ final class NotchViewModel: ObservableObject {
         self.moveSettleDelay = moveSettleDelay
     }
 
-    var canKeepCopies: Bool {
-        copies != nil
-    }
-
     var canConvertToPDF: Bool {
         converter != nil
     }
@@ -386,7 +382,7 @@ final class NotchViewModel: ObservableObject {
         // A folder from disk in the drop zone's row: copied into it, as Finder would
         // put them there, and the shelf opens showing its tile.
         if let target = diskFolderTile(folderID) {
-            write(items.compactMap(DiskFolderWriter.Piece.init), into: target.urlToOpen())
+            write(items.compactMap(DiskFolderWriter.Piece.init), into: target.url)
             if let message = Self.notAWebLinkMessage(refused: items.filter(\.isRefusedLink).count) {
                 notice = message
             }
@@ -742,7 +738,7 @@ final class NotchViewModel: ObservableObject {
         }
         // A folder from disk in the drop zone's row, once written.
         if let target = diskFolderTile(folderID) {
-            let folder = target.urlToOpen()
+            let folder = target.url
             copies.receive(promises, onFailure: failed) { [weak self] file in
                 self?.write([.move(file)], into: folder, madeByPolka: [file])
             }
@@ -756,26 +752,6 @@ final class NotchViewModel: ObservableObject {
             return
         }
         copies.receive(promises, in: store.folder(folderID)?.id ?? openFolderID, onFailure: failed)
-    }
-
-    /// The tile's "Keep a Copy" menu item. Checking it copies the original into
-    /// Polka's folder; unchecking it goes back to the original and deletes the copy.
-    func toggleKeepCopy(_ id: ShelfItem.ID) {
-        guard let copies,
-              let item = store.items.first(where: { $0.id == id }),
-              case .file = item.source else { return }
-        switch item.storageMode {
-        case .reference:
-            Task {
-                if await !copies.keepCopy(of: id) {
-                    notice = "Couldn't keep a copy of \(item.displayName)"
-                }
-            }
-        case .copy:
-            if !store.useOriginal(id: id) {
-                notice = "Can't find the original of \(item.displayName), so the copy stays"
-            }
-        }
     }
 
     // MARK: - Converting to PDF
@@ -857,7 +833,7 @@ final class NotchViewModel: ObservableObject {
 
     /// One of the tile's Rename choices: its name turns into a field, with the name
     /// selected. As in Finder, the tile being renamed is the only one selected. A file
-    /// that can't be found, or is being copied or converted, can't be renamed on disk.
+    /// that can't be found, or is being converted, can't be renamed on disk.
     func beginRenaming(_ id: ShelfItem.ID, _ kind: RenameKind = .label) {
         guard state == .expanded, tileMove == nil, let item = item(id) else { return }
         switch kind {
@@ -866,7 +842,6 @@ final class NotchViewModel: ObservableObject {
         case .file:
             guard item.kind == .file || item.kind == .folder,
                   !store.missingItemIDs.contains(id),
-                  !store.copyingItemIDs.contains(id),
                   !store.convertingItemIDs.contains(id) else { return }
         case .address:
             guard item.kind == .link else { return }
@@ -906,13 +881,13 @@ final class NotchViewModel: ObservableObject {
                 break
             case .refused(let message):
                 notice = message
-            case .renamed(let newName, let path, let originalPath):
+            case .renamed(let newName, let path):
                 if isOnDisk {
                     let renamed = DiskFolderListing.id(for: plan.file.deletingLastPathComponent()
                         .appendingPathComponent(newName))
                     loadListing(selecting: renamed)
                 } else {
-                    store.fileRenamed(id: id, to: newName, path: path, originalPath: originalPath)
+                    store.fileRenamed(id: id, to: newName, path: path)
                 }
             }
         }
@@ -999,7 +974,7 @@ final class NotchViewModel: ObservableObject {
     func openDiskFolder(_ id: ShelfItem.ID) {
         guard state == .expanded, tileMove == nil, let item = item(id), item.kind == .folder,
               !store.missingItemIDs.contains(id) else { return }
-        let folder = item.urlToOpen()
+        let folder = item.url
         renamingItemID = nil
         clearSelection()
         itemToShow = nil
@@ -1188,7 +1163,7 @@ final class NotchViewModel: ObservableObject {
         items.compactMap { item in
             switch item.source {
             case .file:
-                return store.missingItemIDs.contains(item.id) ? nil : .copy(item.urlToOpen())
+                return store.missingItemIDs.contains(item.id) ? nil : .copy(item.url)
             case .link(let url):
                 return .link(url, title: item.displayName)
             case .text(let text):
@@ -1407,14 +1382,14 @@ final class NotchViewModel: ObservableObject {
     func urlToOpen(_ id: ShelfItem.ID) -> URL? {
         guard !store.missingItemIDs.contains(id),
               let item = item(id), item.kind != .text, !item.isShelfFolder else { return nil }
-        return item.urlToOpen()
+        return item.url
     }
 
     /// The files a right-click "Get Info" on `id` acts on: the whole selection if `id`
     /// is in it, otherwise just `id`, with `id` first, like a drag. Links and text have
     /// no file and missing files can't be shown, so they stay out.
     func filesToShow(from id: ShelfItem.ID) -> [URL] {
-        itemsToShow(from: id).filter { $0.kind != .text }.map { $0.urlToOpen() }
+        itemsToShow(from: id).filter { $0.kind != .text }.map { $0.url }
     }
 
     /// What a right-click "Quick Look" on `id` shows, chosen like `filesToShow`, but
@@ -1683,7 +1658,7 @@ final class NotchViewModel: ObservableObject {
         // pulses, as a shelf folder taking tiles does.
         if let id = folderID, let target = diskFolderTile(id) {
             let wanted = Set(tileMove.ids)
-            write(pieces(for: placeItems.filter { wanted.contains($0.id) && $0.id != id }), into: target.urlToOpen())
+            write(pieces(for: placeItems.filter { wanted.contains($0.id) && $0.id != id }), into: target.url)
             copyPulses[id, default: 0] += 1
             endTileMove()
             return
