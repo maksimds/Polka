@@ -5,6 +5,8 @@ import SwiftUI
 struct NotchView: View {
     @ObservedObject var model: NotchViewModel
     @ObservedObject var store: ShelfStore
+    /// The coffee cup left of the notch: caffeinate on or off (FR-28).
+    @ObservedObject var caffeinator: Caffeinator
     let images: ShelfItemImages
     let dragSource: ShelfDragSource
     let openSettings: @MainActor () -> Void
@@ -31,6 +33,9 @@ struct NotchView: View {
     /// Each press of the gear spins it once.
     @State private var gearPresses = 0
     @State private var isGearHovered = false
+    /// Each time the cup is turned on, steam puffs out of it once.
+    @State private var cupPuffs = 0
+    @State private var isCupHovered = false
     /// "Polka" in the header, while it's the way back from a shelf folder.
     @State private var isBackHovered = false
     /// "…" in the header, the way up a level from a folder opened in a folder.
@@ -141,6 +146,7 @@ struct NotchView: View {
             expandedContent
                 .frame(width: model.expandedSize.width, height: model.expandedSize.height)
                 .overlay(alignment: .top) { header }
+                .overlay(alignment: .top) { caffeinateButton }
                 // Grows out of the notch together with the shape...
                 .scaleEffect(isOpen || reduceMotion ? 1 : 0.92, anchor: .top)
                 // ...fading in just behind it, and out quickly before it shrinks.
@@ -498,6 +504,45 @@ struct NotchView: View {
             HeaderHoverArea(isActive: model.state == .expanded) { isGearHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
+    }
+
+    /// The coffee cup left of the notch (FR-28): starts `caffeinate -d`, turning brown
+    /// with a puff of steam, and stops it on the next click. Its right edge is as far
+    /// from the notch as the header's symbols are from each other.
+    ///
+    /// Only on the shelf itself: inside a folder the path needs the room. It's hidden
+    /// with opacity rather than left out, so the button isn't rebuilt each time.
+    private var caffeinateButton: some View {
+        let isShown = model.placeTitles.count == 1
+        let roomLeftOfNotch = (model.expandedSize.width - model.notchSize.width) / 2 - Glass.headerSymbolSpacing
+        return HStack(spacing: 0) {
+            Button {
+                if !caffeinator.isOn { cupPuffs += 1 }
+                caffeinator.toggle()
+            } label: {
+                CoffeeCupSymbol(isOn: caffeinator.isOn,
+                                puffs: cupPuffs,
+                                height: model.notchSize.height,
+                                isGlowing: isCupHovered && isOpen)
+                    .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Keep Display Awake")
+            .accessibilityValue(caffeinator.isOn ? "On" : "Off")
+            .overlay {
+                HeaderHoverArea(isActive: isOpen && isShown) { isCupHovered = $0 }
+                    .padding(-Glass.headerClickMargin)
+            }
+            .fixedSize()
+            .frame(width: max(roomLeftOfNotch, 0), alignment: .trailing)
+            Spacer(minLength: 0)
+        }
+        .frame(width: model.expandedSize.width, height: model.notchSize.height)
+        .offset(y: Self.headerDrop)
+        .opacity(isShown ? 1 : 0)
+        .allowsHitTesting(isShown)
+        .accessibilityHidden(!isShown)
+        .animation(.easeOut(duration: 0.15), value: isShown)
     }
 
     // MARK: - Drop zone

@@ -93,6 +93,8 @@ extension HelpTopic {
                 .paragraph("On a screen without a notch, Polka shows a small dark bar at the top middle instead. The shelf follows your pointer to whichever screen you're using."),
                 .heading("Settings"),
                 .paragraph("Click the tray icon in the menu bar and choose **Settings**, or click the gear at the top right of the shelf. The **General** tab is where you change how the shelf looks, how quickly it opens, where new files are saved and where screenshots go. The **Nearby Sharing** tab is for sending to other Macs."),
+                .heading("Keep your display awake"),
+                .paragraph("Click the coffee cup just left of the notch on the open shelf. It turns brown with a puff of steam, and your Mac's display stays awake until you click it again, the same as running `caffeinate -d` in Terminal. Quitting Polka lets the display sleep again, and the cup is off each time Polka starts. It's on the shelf itself, not inside a folder."),
                 .heading("Start Polka automatically"),
                 .paragraph("Click the tray icon in the menu bar and choose **Open at Login**, or turn it on in Settings. Polka then starts every time you log in to your Mac."),
                 .heading("Quit"),

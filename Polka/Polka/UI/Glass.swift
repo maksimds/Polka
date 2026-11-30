@@ -14,6 +14,16 @@ import SwiftUI
 enum Glass {
     /// Between two symbols in the panel's header: +, Sort, Settings.
     static let headerSymbolSpacing: CGFloat = 16
+    /// How tall each symbol in the header is drawn (the +, sort arrows, gear and
+    /// coffee cup), about the height of "Polka". SF Symbols draws them at different
+    /// heights at one font size (the gear 14.7 pt, the + 11.55 pt at 14 pt), so each
+    /// has its own font size to come out this tall.
+    static let headerSymbolHeight: CGFloat = 12
+    /// How far each header symbol is raised inside its frame so its bottom lines up
+    /// with the bottom of the "a" in "Polka" (`GlassHeaderGlyph.lift`). At
+    /// `headerSymbolHeight` they all end 0.35 pt lower than the "a", measured.
+    /// Measure again if the symbols' height or the title's font changes.
+    static let headerSymbolLift: CGFloat = 0.35
     /// How far past a header symbol a click still counts. Half the spacing, so
     /// neighbors' areas meet without overlapping.
     static let headerClickMargin: CGFloat = 8
@@ -136,6 +146,10 @@ struct GlassHeaderGlyph<Glyph: View>: View {
     var flash: Double = 0
     /// The symbols' gloss, or the title's, for "Polka" as a button back to the shelf.
     var gloss = GlassHeaderSymbol.gloss
+    /// How far above the middle of the header the glyph is drawn, so its bottom lines
+    /// up with the bottom of the "a" in "Polka" (`Glass.headerSymbolLift` for the
+    /// symbols). The frame, and so the click area, stays put.
+    var lift: CGFloat = 0
     @ViewBuilder let glyph: Glyph
 
     /// How far the halo spreads, and how strong it and the brighter body are at full
@@ -162,6 +176,7 @@ struct GlassHeaderGlyph<Glyph: View>: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            .offset(y: -lift)
             .frame(height: height)
             .animation(.easeOut(duration: 0.2), value: isGlowing)
     }
