@@ -1,0 +1,65 @@
+import AppKit
+import Foundation
+import Testing
+@testable import Polka
+
+/// Polka Help: its topics, the search shared by the sidebar and the Help menu, and
+/// the About window's credits.
+struct HelpTests {
+    @Test func everyTopicHasItsOwnIDAndSomethingToSay() {
+        let ids = HelpTopic.all.map(\.id)
+        #expect(Set(ids).count == ids.count)
+        for topic in HelpTopic.all {
+            #expect(!topic.title.isEmpty)
+            #expect(!topic.blocks.isEmpty)
+        }
+        #expect(HelpTopic.topic(HelpTopic.shortcutsID)?.title == "Keyboard Shortcuts")
+    }
+
+    /// Keep a Copy is gone from Polka, so help doesn't send anyone looking for it.
+    @Test func helpNoLongerMentionsKeepACopy() {
+        #expect(!HelpTopic.all.contains { $0.searchText.contains("keep a copy") })
+    }
+
+    @Test func anEmptySearchFindsEveryTopicInOrder() {
+        #expect(HelpTopic.search("").map(\.id) == HelpTopic.all.map(\.id))
+        #expect(HelpTopic.search("   ").map(\.id) == HelpTopic.all.map(\.id))
+    }
+
+    @Test func searchFindsWordsAnywhereInATopic() {
+        #expect(HelpTopic.search("airdrop").map(\.id).contains("nearby"))
+        #expect(HelpTopic.search("PDF").map(\.id).contains("files"))
+        // Bold Markdown doesn't get in the way.
+        #expect(HelpTopic.search("rename label").map(\.id).contains("rename"))
+        #expect(HelpTopic.search("zzz no such thing").isEmpty)
+    }
+
+    @Test func everyWordHasToMatchAndTitlesComeFirst() {
+        let found = HelpTopic.search("folders")
+        #expect(found.first?.id == "folders")
+        #expect(found.count > 1)
+        #expect(HelpTopic.search("codes match").map(\.id) == ["nearby"])
+    }
+
+    @Test func theHelpMenuSearchReturnsTopicsByID() async {
+        let search = HelpSearch { _, _ in }
+        let found: [String] = await withCheckedContinuation { done in
+            search.searchForItems(withSearch: "shortcuts", resultLimit: 1) { items in
+                done.resume(returning: items.compactMap { $0 as? String })
+            }
+        }
+        #expect(found == [HelpTopic.shortcutsID])
+        #expect(search.localizedTitles(forItem: HelpTopic.shortcutsID) == ["Keyboard Shortcuts"])
+        #expect(search.localizedTitles(forItem: "nope").isEmpty)
+    }
+
+    @Test @MainActor func theAboutCreditsLinkToGitHub() {
+        let credits = HelpWindowController.credits
+        var link: Any?
+        credits.enumerateAttribute(.link, in: NSRange(location: 0, length: credits.length)) { value, _, _ in
+            if let value { link = value }
+        }
+        #expect(link as? URL == PolkaLinks.repository)
+        #expect(credits.string.contains("Polka on GitHub"))
+    }
+}

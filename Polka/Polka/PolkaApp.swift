@@ -17,6 +17,20 @@ struct PolkaApp: App {
                 Button("Settings…") { appDelegate.showSettings() }
                     .keyboardShortcut(",")
             }
+            // macOS's own About window, with a line about Polka and a link to GitHub.
+            CommandGroup(replacing: .appInfo) {
+                Button("About Polka") { appDelegate.help.showAbout() }
+            }
+            // In place of the item that said "Help isn't available for Polka". The
+            // search field above stays; `HelpSearch` puts the topics in its results.
+            CommandGroup(replacing: .help) {
+                Button("Polka Help") { appDelegate.help.show() }
+                    .keyboardShortcut("?")
+                Button("Keyboard Shortcuts") { appDelegate.help.show(topic: HelpTopic.shortcutsID) }
+                Divider()
+                Button("What's New in Polka") { PolkaLinks.open(PolkaLinks.releases) }
+                Button("Report an Issue") { PolkaLinks.open(PolkaLinks.newIssue) }
+            }
         }
     }
 }
