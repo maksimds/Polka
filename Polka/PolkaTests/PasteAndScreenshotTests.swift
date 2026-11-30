@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 @testable import Polka
 
 /// Test pictures, made in memory.
-private enum TestPictures {
+enum TestPictures {
     static func bitmap() -> NSBitmapImageRep {
         NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8,
                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,

@@ -103,6 +103,52 @@ struct ShelfSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.diskFolderSortKey) }
     }
 
+    // MARK: - Saving new files
+
+    static let saveFolderPathKey = "saveFolderPath"
+    static let saveFolderBookmarkKey = "saveFolderBookmark"
+
+    /// "Save new files to": the folder picked in Settings with "Other…", or nil for
+    /// Documents, the default, which is also what nothing stored means. Kept as its path
+    /// and a bookmark, so a folder renamed or moved on the same disk is still found;
+    /// reading it then stores the new path, which Settings shows. A folder that can't
+    /// be found (a disk that isn't connected, a folder deleted) keeps its old path, so
+    /// saving there fails and Polka keeps the file instead (see `FileSaver`).
+    var saveFolder: URL? {
+        get {
+            guard let path = defaults.string(forKey: Self.saveFolderPathKey), !path.isEmpty else { return nil }
+            let bookmark = defaults.data(forKey: Self.saveFolderBookmarkKey)
+            if case let .updated(newPath, newBookmark) = FileReference.locate(path: path, bookmark: bookmark) {
+                defaults.set(newPath, forKey: Self.saveFolderPathKey)
+                defaults.set(newBookmark, forKey: Self.saveFolderBookmarkKey)
+                return URL(fileURLWithPath: newPath, isDirectory: true)
+            }
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        nonmutating set {
+            // Picking Documents itself is the default again.
+            guard let folder = newValue,
+                  folder.standardizedFileURL.path != Self.documentsFolder.standardizedFileURL.path else {
+                defaults.removeObject(forKey: Self.saveFolderPathKey)
+                defaults.removeObject(forKey: Self.saveFolderBookmarkKey)
+                return
+            }
+            defaults.set(folder.standardizedFileURL.path, forKey: Self.saveFolderPathKey)
+            defaults.set(FileReference.bookmark(for: folder), forKey: Self.saveFolderBookmarkKey)
+        }
+    }
+
+    /// Where new files go: the folder picked, or Documents.
+    var saveFolderOrDocuments: URL {
+        saveFolder ?? Self.documentsFolder
+    }
+
+    /// The Documents folder in your home folder.
+    static var documentsFolder: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
+    }
+
     // MARK: - Nearby Sharing
 
     static let nearbySharingKey = "nearbySharingEnabled"

@@ -18,6 +18,10 @@ final class CopyKeeper {
     /// from under the copy.
     private var foldersInUse: [String: Bool] = [:]
     private var watcher: AnyCancellable?
+    /// Moves promised files, pasted pictures and files from nearby Macs out to the
+    /// "Save new files to" folder once they're whole. Without it (in tests) they stay
+    /// copies with no original, as they all were before that setting.
+    var saver: FileSaver?
     /// Where apps write promised files from. The files land in the Copies folder.
     private let promiseQueue: OperationQueue = {
         let queue = OperationQueue()
@@ -154,23 +158,59 @@ final class CopyKeeper {
         }
         // Apps write where they're asked, but anything that lands elsewhere is only
         // ever referenced, so Polka never deletes it.
-        let mode: ShelfItem.StorageMode = copies.folderName(containing: url.path) != nil ? .copy : .reference
+        let isCopy = copies.folderName(containing: url.path) != nil
         Log.drop.info("Received promised file \(url.lastPathComponent, privacy: .private)")
-        // A folder removed meanwhile means the shelf itself.
-        store.add([ShelfItem.Draft(fileURL: url, storageMode: mode)], in: folderID)
+        guard isCopy, let saver else {
+            // A folder removed meanwhile means the shelf itself.
+            store.add([ShelfItem.Draft(fileURL: url, storageMode: isCopy ? .copy : .reference)], in: folderID)
+            return
+        }
+        Task {
+            let draft = await saver.draft(for: url)
+            store.add([draft], in: folderID)
+        }
     }
 
     // MARK: - Pasted pictures
 
     /// "Paste Image": saves a picture from the clipboard into a new copy folder in the
-    /// background, then adds it to the shelf like a photo dragged in from Photos: a copy
-    /// with no original, in the shelf folder `folderID` if one was open (FR-26).
+    /// background, then adds it to the shelf like a photo dragged in from Photos: moved
+    /// to the "Save new files to" folder, or a copy with no original if it can't go
+    /// there, in the shelf folder `folderID` if one was open (FR-26).
     /// Returns the new item, or nil if the picture couldn't be saved.
     func addPastedImage(_ image: PastedImage,
                         in folderID: ShelfItem.ID? = nil,
                         at date: Date = Date()) async -> ShelfItem? {
         guard let file = await savePastedImage(image, at: date) else { return nil }
-        return store.add([ShelfItem.Draft(fileURL: file, storageMode: .copy)], in: folderID).added.first
+        let draft = await saver?.draft(for: file) ?? ShelfItem.Draft(fileURL: file, storageMode: .copy)
+        return store.add([draft], in: folderID).added.first
+    }
+
+    // MARK: - Files from nearby Macs
+
+    /// What an accepted offer brought, with each file moved out of its copy folder to
+    /// the "Save new files to" folder, as AirDrop puts files in Downloads. It stays
+    /// quarantined (`NearbyFileSink`). A file that can't go there stays a copy.
+    func save(_ received: [NearbyReceivedItem]) async -> [NearbyReceivedItem] {
+        guard let saver else { return received }
+        var result: [NearbyReceivedItem] = []
+        var kept: [String] = []
+        for item in received {
+            guard case let .file(url) = item else {
+                result.append(item)
+                continue
+            }
+            if let saved = await saver.save(url) {
+                result.append(.savedFile(saved))
+            } else {
+                result.append(item)
+                kept.append(url.lastPathComponent)
+            }
+        }
+        if let message = FileSaver.keptMessage(for: kept, folderName: saver.folderName) {
+            saver.onNotice?(message)
+        }
+        return result
     }
 
     /// Saves a picture from the clipboard into a new copy folder, as "Pasted Image …",

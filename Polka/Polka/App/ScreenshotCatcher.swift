@@ -12,10 +12,14 @@ import Combine
 /// macOS's setting each time, so if another location is picked in the toolbar, it
 /// shows as off. Polka never watches the Desktop, so macOS never asks for access to it.
 ///
-/// Each file that arrives is moved on into a copy folder of its own, like a promised
-/// file, and marked as a screenshot, so it goes to the Trash rather than being deleted
-/// when it's removed (see `CopyKeeper`). Files that arrived while Polka
-/// wasn't running are picked up when it starts.
+/// Each file that arrives is moved on to the "Save new files to" folder (`FileSaver`),
+/// Documents unless another was picked, where it's a file of yours that stays when its
+/// tile is removed. macOS can't save there itself, since Polka would then have to tell
+/// screenshots from everything else in that folder. One that can't go there is moved
+/// into a copy folder of its own instead, like a promised file, and marked as a
+/// screenshot, so it goes to the Trash rather than being deleted when it's removed (see
+/// `CopyKeeper`). Files that arrived while Polka wasn't running are picked up when it
+/// starts.
 @MainActor
 final class ScreenshotCatcher: ObservableObject {
     /// macOS's screenshot settings, and the key for where screenshots are saved.
@@ -31,6 +35,12 @@ final class ScreenshotCatcher: ObservableObject {
 
     /// Told about screenshots just put on the shelf.
     var onAdded: (@MainActor (Set<ShelfItem.ID>) -> Void)?
+    /// Moves arrived screenshots on to the "Save new files to" folder. Without it (in
+    /// tests) each goes into a copy folder, as before that setting.
+    var saver: FileSaver?
+    /// Screenshots being moved to the save folder, which can take a moment (another
+    /// disk, or macOS asking for access), so a sweep meanwhile leaves them alone.
+    private var saving: Set<URL> = []
 
     /// The folder macOS saves into while this is on.
     let inbox: URL
@@ -193,22 +203,54 @@ final class ScreenshotCatcher: ObservableObject {
         if isStillArriving {
             scheduleSweep()
         }
-        guard !arrived.isEmpty else { return }
+        // The first one becomes the first tile.
+        let shots = arrived.sorted { $0.created > $1.created }.map(\.file).filter { !saving.contains($0) }
+        guard !shots.isEmpty else { return }
 
-        // The first draft becomes the first tile.
-        let drafts = arrived.sorted { $0.created > $1.created }.compactMap { arrival -> ShelfItem.Draft? in
-            do {
-                var draft = ShelfItem.Draft(fileURL: try copies.moveIn(arrival.file), storageMode: .copy)
-                draft.origin = .screenshot
-                return draft
-            } catch {
-                Log.app.error("""
-                    Couldn't put a screenshot on the shelf: \(error.logCode, privacy: .public), \
-                    \(error.localizedDescription, privacy: .private)
-                    """)
-                return nil
-            }
+        guard let saver else {
+            add(shots.compactMap(keepInPolka))
+            return
         }
+        saving.formUnion(shots)
+        Task {
+            var drafts: [ShelfItem.Draft] = []
+            var kept: [String] = []
+            for file in shots {
+                if let saved = await saver.save(file) {
+                    var draft = ShelfItem.Draft(fileURL: saved)
+                    draft.origin = .screenshot
+                    drafts.append(draft)
+                } else if let draft = keepInPolka(file) {
+                    drafts.append(draft)
+                    kept.append(file.lastPathComponent)
+                }
+            }
+            saving.subtract(shots)
+            if let message = FileSaver.keptMessage(for: kept, folderName: saver.folderName) {
+                saver.onNotice?(message)
+            }
+            add(drafts)
+        }
+    }
+
+    /// A screenshot moved into a copy folder of its own, which goes to the Trash when
+    /// its tile is removed. Nil if it couldn't be moved.
+    private func keepInPolka(_ file: URL) -> ShelfItem.Draft? {
+        do {
+            var draft = ShelfItem.Draft(fileURL: try copies.moveIn(file), storageMode: .copy)
+            draft.origin = .screenshot
+            return draft
+        } catch {
+            Log.app.error("""
+                Couldn't put a screenshot on the shelf: \(error.logCode, privacy: .public), \
+                \(error.localizedDescription, privacy: .private)
+                """)
+            return nil
+        }
+    }
+
+    private func add(_ drafts: [ShelfItem.Draft]) {
+        guard !drafts.isEmpty else { return }
         let added = store.add(drafts).added
         guard !added.isEmpty else { return }
         Log.app.info("Put \(added.count) screenshot(s) on the shelf")

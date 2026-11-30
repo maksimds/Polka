@@ -99,8 +99,9 @@ struct SettingsView: View {
                 Text("Hover")
             } footer: {
                 SettingsFootnote(text: "A larger area or a shorter wait means more accidental opens.")
-                    .padding(.bottom, screenshots == nil ? 10 : 0)
             }
+
+            SaveFolderSection(isLast: screenshots == nil)
 
             if let screenshots {
                 ScreenshotsSection(catcher: screenshots)
@@ -133,11 +134,107 @@ private struct ScreenshotsSection: View {
         } footer: {
             // The same sentence on and off, so the window doesn't change height.
             SettingsFootnote(text: """
-                Screenshots and screen recordings go on the shelf instead of \
-                \(catcher.usualLocationName), and to the Trash when you remove them.
+                Screenshots and screen recordings go on the shelf, saved in the folder \
+                above, instead of \(catcher.usualLocationName).
                 """)
                 .padding(.bottom, 10)
         }
+    }
+}
+
+/// "Save new files to": where Polka puts the files it makes or receives that have no
+/// other place on disk (`FileSaver`). A pop-up like Safari's "File download location":
+/// Documents, the folder picked if it's another, then "Other…", which opens the
+/// standard folder chooser as a sheet.
+private struct SaveFolderSection: View {
+    /// Pads the footnote when this is the form's last section.
+    let isLast: Bool
+
+    /// Watched so the pop-up follows the setting, a folder found renamed included.
+    @AppStorage(ShelfSettings.saveFolderPathKey) private var storedPath = ""
+    /// Bumped to rebuild the pop-up after "Other…", so it shows the folder again
+    /// rather than "Other…" when nothing was picked.
+    @State private var popUpID = 0
+
+    private enum Choice: Hashable {
+        case documents
+        case picked
+        case other
+    }
+
+    var body: some View {
+        Section {
+            Picker("Save new files to", selection: choice) {
+                FolderLabel(folder: ShelfSettings.documentsFolder).tag(Choice.documents)
+                if !storedPath.isEmpty {
+                    FolderLabel(folder: URL(fileURLWithPath: storedPath, isDirectory: true)).tag(Choice.picked)
+                }
+                Divider()
+                Text("Other\u{2026}").tag(Choice.other)
+            }
+            .id(popUpID)
+        } header: {
+            Text("Files")
+        } footer: {
+            SettingsFootnote(text: """
+                Where pictures you paste, files dragged in from apps like Photos or Mail, \
+                zips, screenshots and files from nearby Macs are saved. Removing their \
+                tiles keeps the files.
+                """)
+                .padding(.bottom, isLast ? 10 : 0)
+        }
+    }
+
+    private var choice: Binding<Choice> {
+        Binding(get: { storedPath.isEmpty ? .documents : .picked },
+                set: { picked in
+                    switch picked {
+                    case .documents: ShelfSettings().saveFolder = nil
+                    case .picked: break
+                    case .other: chooseFolder()
+                    }
+                })
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose where Polka saves new files."
+        panel.directoryURL = ShelfSettings().saveFolderOrDocuments
+        let done: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .OK, let folder = panel.url {
+                ShelfSettings().saveFolder = folder
+            }
+            popUpID += 1
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: done)
+        } else {
+            panel.begin(completionHandler: done)
+        }
+    }
+}
+
+/// A folder as a pop-up shows it: its icon, small, and its name as Finder shows it.
+private struct FolderLabel: View {
+    let folder: URL
+
+    var body: some View {
+        Label {
+            Text(FileManager.default.displayName(atPath: folder.path))
+        } icon: {
+            Image(nsImage: icon)
+        }
+    }
+
+    private var icon: NSImage {
+        let image = NSWorkspace.shared.icon(forFile: folder.path)
+        image.size = NSSize(width: 16, height: 16)
+        return image
     }
 }
 

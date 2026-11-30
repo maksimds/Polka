@@ -6,15 +6,20 @@ enum NearbyReceivedItem: Equatable {
     case text(String)
     /// A file, already written, checked and quarantined in a copy folder of its own.
     case file(URL)
+    /// The same file once it's moved on to the "Save new files to" folder: a file of
+    /// yours, still quarantined, which the tile points at.
+    case savedFile(URL)
 
     /// The new tile, named by this Mac as anything new is, and marked with who sent it.
-    /// A file is a copy with no original, like a file an app hands over by promise.
+    /// A file still in its copy folder is a copy with no original, like a file an app
+    /// hands over by promise; one in the save folder is referenced like a file dropped.
     func draft(from senderName: String) -> ShelfItem.Draft {
         var draft: ShelfItem.Draft
         switch self {
         case let .link(url): draft = ShelfItem.Draft(linkURL: url)
         case let .text(text): draft = ShelfItem.Draft(text: text)
         case let .file(url): draft = ShelfItem.Draft(fileURL: url, storageMode: .copy)
+        case let .savedFile(url): draft = ShelfItem.Draft(fileURL: url)
         }
         draft.receivedFrom = senderName
         return draft

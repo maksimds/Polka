@@ -834,6 +834,18 @@ final class NotchViewModel: ObservableObject {
         case 1: return "Couldn't convert \(outcome.failed[0]) to PDF"
         default: return "Couldn't convert \(outcome.failed.count) files to PDF"
         }
+        if let folder = outcome.saveFolderName {
+            switch outcome.keptInPolka.count {
+            case 0: break
+            case 1: return "Couldn't save \(outcome.keptInPolka[0]) to \(folder), so Polka keeps it"
+            default: return "Couldn't save \(outcome.keptInPolka.count) PDFs to \(folder), so Polka keeps them"
+            }
+            switch outcome.inSaveFolder.count {
+            case 0: return nil
+            case 1: return "Couldn't save \(outcome.inSaveFolder[0]) next to its document, so it's in \(folder)"
+            default: return "Couldn't save \(outcome.inSaveFolder.count) PDFs next to their documents, so they're in \(folder)"
+            }
+        }
         switch outcome.keptInPolka.count {
         case 0: return nil
         case 1: return "Couldn't save \(outcome.keptInPolka[0]) next to its document, so Polka keeps it"
@@ -1249,9 +1261,14 @@ final class NotchViewModel: ObservableObject {
                 return
             case .added(let added):
                 zipID = added
-            case .keptInPolka(let added):
+            case .inSaveFolder(let added, let folderName):
                 zipID = added
-                notice = "Couldn't save \(FolderArchive.zipName(for: name)) next to its folder, so Polka keeps it"
+                notice = "Couldn't save \(FolderArchive.zipName(for: name)) next to its folder, so it's in \(folderName)"
+            case .keptInPolka(let added, let saveFolderName):
+                zipID = added
+                let zipName = FolderArchive.zipName(for: name)
+                notice = saveFolderName.map { "Couldn't save \(zipName) to \($0), so Polka keeps it" }
+                    ?? "Couldn't save \(zipName) next to its folder, so Polka keeps it"
             case .nothingToCompress:
                 notice = "There's nothing in \(name) that can be compressed"
                 return
