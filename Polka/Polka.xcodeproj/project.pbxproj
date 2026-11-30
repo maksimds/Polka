@@ -406,7 +406,7 @@
 				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "Polka saves the PDFs you convert next to their documents, and reads the files you keep on its shelf.";
 				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Polka saves pictures you paste, files you drop from apps, zips and screenshots in Documents, and reads the files you keep on its shelf.";
 				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "Polka saves the PDFs you convert next to their documents, and reads the files you keep on its shelf.";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 maksimds";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -438,7 +438,7 @@
 				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "Polka saves the PDFs you convert next to their documents, and reads the files you keep on its shelf.";
 				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Polka saves pictures you paste, files you drop from apps, zips and screenshots in Documents, and reads the files you keep on its shelf.";
 				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "Polka saves the PDFs you convert next to their documents, and reads the files you keep on its shelf.";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 maksimds";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

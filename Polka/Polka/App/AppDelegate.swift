@@ -20,6 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var quickLook = QuickLookController(focus: focus)
     private lazy var share = ShareController(focus: focus)
     private lazy var fileChooser = FileChooser(focus: focus)
+    /// Polka Help and the About window, from Polka's own menu bar.
+    private(set) lazy var help = HelpWindowController(focus: focus)
+    /// Puts Polka Help's topics in the Help menu's search results.
+    private var helpSearch: HelpSearch?
     /// Nearby Sharing's discovery, running while its Settings switch is on.
     private lazy var nearby = NearbyService()
 
@@ -42,6 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
 
         Log.app.info("Polka launched")
+        let search = HelpSearch { [weak self] topic, query in self?.help.show(topic: topic, search: query) }
+        NSApp.registerUserInterfaceItemSearchHandler(search)
+        helpSearch = search
         let locations = makeLocations()
         let store = makeStore(locations: locations)
         store.refreshReferences()
