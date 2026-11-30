@@ -44,6 +44,8 @@ final class NotchPanelController {
     private var cancellables = Set<AnyCancellable>()
     private var hoverTask: Task<Void, Never>?
     private var delayedCollapseTask: Task<Void, Never>?
+    /// Waits for removed tiles' dust to settle before collapsing a shelf the pointer left.
+    private var dustCollapseTask: Task<Void, Never>?
     private var dragOpenTask: Task<Void, Never>?
     /// Waits for a click that ended a rename to be over before the keys go back.
     private var keyboardReturnTask: Task<Void, Never>?
@@ -734,6 +736,11 @@ final class NotchPanelController {
                 cancelDelayedCollapse()
             } else if isPointerNearPanel(geometry) {
                 cancelDelayedCollapse()
+            } else if model.isDustRising {
+                // Removed tiles are turning to dust. Remove is the last item in a
+                // tile's menu, so it's often chosen with the pointer below the shelf,
+                // and collapsing now would cut the dust off. It waits for the dust.
+                collapseWhenDustSettles()
             } else if model.notice != nil {
                 scheduleDelayedCollapse()
             } else {
@@ -842,12 +849,36 @@ final class NotchPanelController {
         guard let geometry, model.state == .expanded, model.renamingItemID == nil,
               !isMenuOpen, !share.isSharing, !isSettingsOpen,
               !isPointerNearPanel(geometry) else { return }
+        if model.isDustRising {
+            collapseWhenDustSettles()
+            return
+        }
         model.state = .collapsed
+    }
+
+    /// Runs on a timer, like the message's wait, because the pointer may stop moving
+    /// once it has left. Once the dust has settled, the shelf is checked again as if
+    /// the pointer had moved: still away, it collapses (or waits for a message as usual).
+    private func collapseWhenDustSettles() {
+        guard dustCollapseTask == nil, let settles = model.dustSettlesAt else { return }
+        dustCollapseTask = Task { [weak self] in
+            try? await Task.sleep(until: settles, clock: .continuous)
+            guard !Task.isCancelled, let self else { return }
+            self.dustCollapseTask = nil
+            // Another tile removed meanwhile pushes the end back.
+            if self.model.isDustRising {
+                self.collapseWhenDustSettles()
+            } else {
+                self.pointerMoved()
+            }
+        }
     }
 
     private func cancelDelayedCollapse() {
         delayedCollapseTask?.cancel()
         delayedCollapseTask = nil
+        dustCollapseTask?.cancel()
+        dustCollapseTask = nil
     }
 
     // MARK: - Menus
