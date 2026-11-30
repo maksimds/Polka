@@ -6,6 +6,7 @@ import Quartz
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notchController: NotchPanelController?
     private var copyKeeper: CopyKeeper?
+    private var fileSaver: FileSaver?
     private var pdfConverter: PDFConverter?
     private var folderCompressor: FolderCompressor?
     private var linkPreviewFetcher: LinkPreviewFetcher?
@@ -46,13 +47,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.refreshReferences()
 
         if let locations {
+            // Files Polka makes or receives are made in copy folders, then moved on to
+            // the "Save new files to" folder once they're whole.
+            let saver = FileSaver(copies: ShelfCopies(folder: locations.copiesFolder))
+            fileSaver = saver
             let keeper = CopyKeeper(store: store, copies: ShelfCopies(folder: locations.copiesFolder))
+            keeper.saver = saver
             keeper.start()
             copyKeeper = keeper
+            // Kept copies from before Keep a Copy was removed: back to their originals,
+            // or on to the save folder.
+            Task { await keeper.retireKeptCopies() }
             // PDFs are drawn in a copy folder before they move next to their documents.
-            pdfConverter = PDFConverter(store: store, copies: ShelfCopies(folder: locations.copiesFolder))
+            pdfConverter = PDFConverter(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
             // A shelf folder's zip is laid out and made in copy folders too.
-            folderCompressor = FolderCompressor(store: store, copies: ShelfCopies(folder: locations.copiesFolder))
+            folderCompressor = FolderCompressor(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
         }
 
         if let locations {
@@ -80,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                               openSettings: { [weak self] in self?.showSettings() })
         controller.start()
         notchController = controller
+        fileSaver?.onNotice = { [weak controller] message in controller?.showNotice(message) }
 
         // After the panel, so screenshots that arrived while Polka was closed show
         // when it next opens.
@@ -89,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                             inbox: locations.screenshotsFolder,
                                             system: system)
             catcher.onAdded = { [weak controller] ids in controller?.reveal(ids) }
+            catcher.saver = fileSaver
             catcher.start()
             screenshotCatcher = catcher
         }

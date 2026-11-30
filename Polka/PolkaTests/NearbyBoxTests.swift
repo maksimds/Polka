@@ -25,7 +25,7 @@ struct NearbyBoxTests {
         let sentFile = try #require(DroppedItem.file(file).itemToSend)
         #expect(sentFile.kind == .file)
         #expect(sentFile.title == "report.pdf")
-        #expect(sentFile.urlToOpen().standardizedFileURL == file.standardizedFileURL)
+        #expect(sentFile.url.standardizedFileURL == file.standardizedFileURL)
         #expect(DroppedItem.file(sub).itemToSend == nil)
         #expect(DroppedItem.file(folder.appendingPathComponent("gone.pdf")).itemToSend == nil)
         #expect(DroppedItem.link(example).itemToSend?.kind == .link)

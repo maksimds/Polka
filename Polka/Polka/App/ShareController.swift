@@ -56,8 +56,7 @@ final class ShareController: NSObject {
         Log.app.debug("Share showing \(objects.count) item(s)")
     }
 
-    /// What each item is to the share services: a file as the file Polka opens (a kept
-    /// copy's original while it can be found, as with Quick Look), a link as its web
+    /// What each item is to the share services: a file as the file Polka opens, a link as its web
     /// address, and text as plain text, so Mail, Messages and Notes all take it.
     /// Links that aren't web addresses, saved before that rule, stay out, as they do
     /// for opening.
@@ -65,7 +64,7 @@ final class ShareController: NSObject {
         items.compactMap { item -> Any? in
             switch item.source {
             case .file:
-                return item.urlToOpen()
+                return item.url
             case .link(let url):
                 return LinkInput.isWebAddress(url) ? url : nil
             case .text(let text):

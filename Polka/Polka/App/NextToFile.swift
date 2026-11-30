@@ -4,7 +4,8 @@ import Foundation
 /// of your folders, next to the file or folder it was made from, under the first free
 /// name: "report.pdf", then "report 2.pdf" and so on, as Finder numbers copies.
 /// Nothing is ever overwritten. Made in Polka's folder first and only moved once
-/// finished, so a half-written file never shows up in your folders.
+/// finished, so a half-written file never shows up in your folders. `FileSaver` uses
+/// it for the "Save new files to" folder too.
 enum NextToFile {
     /// How many numbered names to try before giving up on the folder.
     static let maxNameAttempts = 1000
@@ -26,7 +27,7 @@ enum NextToFile {
                 } catch let error as CocoaError where error.code == .fileWriteFileExists {
                     continue
                 } catch {
-                    Log.storage.error("Couldn't save a file next to the one it was made from: \(error.logCode, privacy: .public)")
+                    Log.storage.error("Couldn't move a file Polka made into a folder: \(error.logCode, privacy: .public)")
                     return nil
                 }
             }

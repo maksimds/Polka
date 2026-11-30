@@ -9,24 +9,30 @@ import Foundation
 /// what goes in): files and folders are copied in, which on the same APFS disk is a
 /// clone, instant and taking no extra space; links become .webloc files and text .txt
 /// files. Then `ditto`, the tool behind Finder's Compress, zips that folder into
-/// another copy folder, and the first is deleted. The zip is one of Polka's copies,
-/// with no original, like a pasted picture: removing its tile deletes it. Nothing is
-/// written anywhere else, and the files themselves are never changed.
+/// another copy folder, and the first is deleted. The zip then moves on to the "Save
+/// new files to" folder (`FileSaver`), Documents unless another was picked, where it's
+/// a file of yours that stays when its tile is removed. If it can't go there it stays
+/// one of Polka's copies, with no original: removing its tile deletes it. The files
+/// themselves are never changed.
 ///
 /// A folder on disk has its own "Compress", as in Finder: `ditto` zips the folder
 /// itself, and the zip goes next to it ("Work.zip", then "Work 2.zip"), as Finder
 /// leaves it, by way of a copy folder so a half-made zip never shows up there. The
 /// zip's tile points at it and leaves it on disk when removed. A folder that only
-/// lives in Polka's folder (a kept copy whose original is gone) has its zip kept there
-/// too, and so does one whose own folder can't be written to.
+/// lives in Polka's folder (a copy it couldn't save anywhere of yours) has its zip go to the
+/// save folder instead, and so does one whose own folder can't be written to; if that
+/// fails too, Polka keeps it.
 @MainActor
 final class FolderCompressor {
     enum Outcome: Equatable {
         /// The zip's new tile.
         case added(ShelfItem.ID)
         /// The zip's new tile, for a folder on disk whose own folder couldn't be
-        /// written to, so Polka keeps the zip in its folder instead.
-        case keptInPolka(ShelfItem.ID)
+        /// written to, so the zip went to the save folder, called `folderName`.
+        case inSaveFolder(ShelfItem.ID, folderName: String)
+        /// The zip's new tile, when it couldn't go next to its folder or to the save
+        /// folder (`saveFolderName`, nil without one), so Polka keeps it in its folder.
+        case keptInPolka(ShelfItem.ID, saveFolderName: String?)
         /// For a folder inside a folder opened in the panel: the zip, next to it,
         /// where the open folder shows it. No tile is added.
         case placed(URL)
@@ -41,10 +47,14 @@ final class FolderCompressor {
 
     private let store: ShelfStore
     private let copies: ShelfCopies
+    /// Where zips go that have no folder of yours to sit next to. Without it (in
+    /// tests) Polka keeps them.
+    private let saver: FileSaver?
 
-    init(store: ShelfStore, copies: ShelfCopies) {
+    init(store: ShelfStore, copies: ShelfCopies, saver: FileSaver? = nil) {
         self.store = store
         self.copies = copies
+        self.saver = saver
     }
 
     /// Zips a shelf folder's tiles, or a folder on disk, in the background. Its tile
@@ -75,14 +85,21 @@ final class FolderCompressor {
         }.value
 
         switch result {
-        case .success(let zip):
+        case .success(let made):
             Log.storage.info("Compressed a shelf folder of \(entries.count, privacy: .public) items")
+            let saved = await saver?.save(made)
+            let zip = saved ?? made
+            let draft = saved == nil ? ShelfItem.Draft(fileURL: zip, storageMode: .copy) : ShelfItem.Draft(fileURL: zip)
             // Right after the folder, on the shelf; at the front if the folder went meanwhile.
-            guard let added = store.add([ShelfItem.Draft(fileURL: zip, storageMode: .copy)], after: folderID).added.first else {
+            guard let added = store.add([draft], after: folderID).added.first else {
+                // Only a zip of Polka's own is deleted; one in the save folder stays.
                 if let folderName = copies.folderName(containing: zip.path) {
                     copies.removeFolder(named: folderName)
                 }
                 return .failed
+            }
+            if saved == nil, let saver {
+                return .keptInPolka(added.id, saveFolderName: saver.folderName)
             }
             return .added(added.id)
         case .failure(let error):
@@ -103,11 +120,11 @@ final class FolderCompressor {
         return await compressFolderOnDisk(item, addsPlacedTile: false)
     }
 
-    /// A folder on disk: the one its tile opens (a kept copy's original while it can be
-    /// found), zipped as it is, under its real name, not the tile's label.
+    /// A folder on disk: the one its tile points at, zipped as it is, under its real
+    /// name, not the tile's label.
     private func compressFolderOnDisk(_ item: ShelfItem, addsPlacedTile: Bool = true) async -> Outcome {
-        guard !store.missingItemIDs.contains(item.id), !store.copyingItemIDs.contains(item.id) else { return .failed }
-        let folder = item.urlToOpen()
+        guard !store.missingItemIDs.contains(item.id) else { return .failed }
+        let folder = item.url
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
               isDirectory.boolValue else { return .failed }
@@ -148,22 +165,36 @@ final class FolderCompressor {
             FolderArchive.zipName(for: name, attempt: $0)
         }
         let outputFolder = copies.folderName(containing: zip.path)
-        let draft: ShelfItem.Draft
         if let placed {
             if let outputFolder { copies.removeFolder(named: outputFolder) }
             guard addsPlacedTile else { return .placed(placed) }
-            draft = ShelfItem.Draft(fileURL: placed)
+        }
+        // Otherwise the save folder, and failing that, Polka keeps it.
+        let saved = placed == nil ? await saver?.save(zip) : nil
+        let draft: ShelfItem.Draft
+        if let mine = placed ?? saved {
+            draft = ShelfItem.Draft(fileURL: mine)
         } else {
             draft = ShelfItem.Draft(fileURL: zip, storageMode: .copy)
         }
-        Log.storage.info("Compressed a folder, \(placed == nil ? "kept in Polka" : "next to it", privacy: .public)")
+        let place = placed != nil ? "next to it" : saved != nil ? "in the save folder" : "kept in Polka"
+        Log.storage.info("Compressed a folder, \(place, privacy: .public)")
         // Right after the folder; at the front if the folder went meanwhile.
         guard let added = store.add([draft], after: item.id).added.first else {
-            // Only a zip of Polka's own is deleted; one next to the folder stays.
-            if placed == nil, let outputFolder { copies.removeFolder(named: outputFolder) }
+            // Only a zip of Polka's own is deleted; one next to the folder or in the
+            // save folder stays.
+            if placed == nil, saved == nil, let outputFolder { copies.removeFolder(named: outputFolder) }
             return .failed
         }
-        return placed == nil && !livesInPolka ? .keptInPolka(added.id) : .added(added.id)
+        if placed != nil { return .added(added.id) }
+        if saved != nil, let saver {
+            // A folder that lives in Polka had nowhere of yours to go next to anyway.
+            return livesInPolka ? .added(added.id) : .inSaveFolder(added.id, folderName: saver.folderName)
+        }
+        // Without a save folder, a folder that lives in Polka has nowhere else to go,
+        // as before, so that says nothing.
+        if livesInPolka && saver == nil { return .added(added.id) }
+        return .keptInPolka(added.id, saveFolderName: saver?.folderName)
     }
 
     /// Lays the entries out in a folder called `name` inside a new copy folder, zips

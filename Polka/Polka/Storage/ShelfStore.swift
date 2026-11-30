@@ -27,8 +27,6 @@ final class ShelfStore: ObservableObject {
     /// File items whose original can't be found right now (FR-15). They stay on the
     /// shelf and come back if the file does.
     @Published private(set) var missingItemIDs: Set<ShelfItem.ID> = []
-    /// File items whose copy is being made right now. Not saved.
-    @Published private(set) var copyingItemIDs: Set<ShelfItem.ID> = []
     /// Documents being converted to PDF right now. Not saved.
     @Published private(set) var convertingItemIDs: Set<ShelfItem.ID> = []
     /// Shelf folders and folders on disk being compressed right now ("Compress",
@@ -318,19 +316,12 @@ final class ShelfStore: ObservableObject {
     }
 
     /// "Rename File" or "Rename Folder" renamed the file on disk: the item points at
-    /// where its file is now (`path`), and a kept copy at where its original is now
-    /// (`originalPath`), either nil if it didn't move. The tile goes back to its
-    /// automatic name, the new one, since a label left over would hide the change.
-    func fileRenamed(id: ShelfItem.ID, to name: String, path: String?, originalPath: String?) {
+    /// where its file is now. The tile goes back to its automatic name, the new one,
+    /// since a label left over would hide the change.
+    func fileRenamed(id: ShelfItem.ID, to name: String, path: String) {
         guard let item = items.first(where: { $0.id == id }), case .file = item.source else { return }
         update(id) { item in
-            if let path {
-                item.source = .file(path: path, bookmark: FileReference.bookmark(for: URL(fileURLWithPath: path)))
-            }
-            if let originalPath {
-                item.original = ShelfItem.Original(path: originalPath,
-                                                   bookmark: FileReference.bookmark(for: URL(fileURLWithPath: originalPath)))
-            }
+            item.source = .file(path: path, bookmark: FileReference.bookmark(for: URL(fileURLWithPath: path)))
             item.title = name
             item.customName = nil
         }
@@ -381,14 +372,6 @@ final class ShelfStore: ObservableObject {
 
     // MARK: - Copies
 
-    func setCopying(_ id: ShelfItem.ID, _ isCopying: Bool) {
-        if isCopying {
-            copyingItemIDs.insert(id)
-        } else {
-            copyingItemIDs.remove(id)
-        }
-    }
-
     func setCompressing(_ id: ShelfItem.ID, _ isCompressing: Bool) {
         if isCompressing {
             compressingItemIDs.insert(id)
@@ -405,27 +388,19 @@ final class ShelfStore: ObservableObject {
         }
     }
 
-    /// Points a file item at Polka's copy instead of its original, and remembers the
-    /// original so the item can go back to it. Returns false if the item is gone or
-    /// is already a copy, in which case the new copy isn't used.
-    @discardableResult
-    func useCopy(id: ShelfItem.ID, at copy: URL) -> Bool {
-        guard let item = items.first(where: { $0.id == id }),
-              item.storageMode == .reference,
-              case .file(let path, let bookmark) = item.source else { return false }
-        update(id) { item in
-            item.original = ShelfItem.Original(path: path, bookmark: bookmark)
-            item.source = .file(path: copy.standardizedFileURL.path, bookmark: FileReference.bookmark(for: copy))
-            item.storageMode = .copy
-        }
-        missingItemIDs.remove(id)
-        return true
+    // MARK: - Kept copies, from before Keep a Copy was removed
+
+    /// Tiles that still keep a copy of a file of yours ("Keep a Copy", removed
+    /// 2026-11-29), from a shelf saved before then.
+    var keptCopyIDs: [ShelfItem.ID] {
+        items.filter { $0.storageMode == .copy && $0.original != nil }.map(\.id)
     }
 
-    /// Points a kept copy back at its original, following it if it moved. Returns
-    /// false, and keeps the copy, if the original can't be found.
+    /// Points a kept copy back at its original, following it if it moved. The copy,
+    /// no longer used, is then deleted (`CopyKeeper`). Returns false, and keeps the
+    /// copy, if the original can't be found.
     @discardableResult
-    func useOriginal(id: ShelfItem.ID) -> Bool {
+    func returnToOriginal(id: ShelfItem.ID) -> Bool {
         guard let item = items.first(where: { $0.id == id }),
               item.storageMode == .copy,
               let original = item.original else { return false }
@@ -450,6 +425,22 @@ final class ShelfStore: ObservableObject {
         return true
     }
 
+    /// A kept copy whose original is gone: it points at `saved`, where its copy went
+    /// in the "Save new files to" folder, as a file of yours, or, with nil, stays a
+    /// copy with no original, like a promised file. Either way it forgets the original.
+    func retireKeptCopy(id: ShelfItem.ID, savedAt saved: URL?) {
+        guard let item = items.first(where: { $0.id == id }), item.original != nil else { return }
+        update(id) { item in
+            item.original = nil
+            if let saved {
+                item.source = .file(path: saved.standardizedFileURL.path, bookmark: FileReference.bookmark(for: saved))
+                item.title = saved.lastPathComponent
+                item.storageMode = .reference
+            }
+        }
+        if saved != nil { missingItemIDs.remove(id) }
+    }
+
     // MARK: - References
 
     /// Checks every file item against the disk. A moved or renamed file is followed
@@ -469,14 +460,6 @@ final class ShelfStore: ObservableObject {
                 changed = true
             case .missing:
                 missing.insert(newItems[index].id)
-            }
-            // A kept copy's original is followed too, so the item can still go back to
-            // it and so dropping it again is still caught as a duplicate.
-            if let original = newItems[index].original,
-               case .updated(let newPath, let newBookmark) = FileReference.locate(path: original.path,
-                                                                                  bookmark: original.bookmark) {
-                newItems[index].original = ShelfItem.Original(path: newPath, bookmark: newBookmark)
-                changed = true
             }
         }
         if changed { commit(newItems) }

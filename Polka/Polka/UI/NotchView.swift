@@ -184,12 +184,6 @@ struct NotchView: View {
                            removal: .opacity.animation(.easeIn(duration: 0.1)))
     }
 
-    /// Nil when Polka has nowhere to keep copies, so tiles show no "Keep a Copy".
-    private var keepCopyAction: (@MainActor (ShelfItem.ID) -> Void)? {
-        guard model.canKeepCopies else { return nil }
-        return { [model] id in model.toggleKeepCopy(id) }
-    }
-
     /// The + menu's "Folder". Nil inside a shelf folder, since folders are only made
     /// on the shelf itself.
     private var addFolderAction: (@MainActor () -> Void)? {
@@ -284,7 +278,6 @@ struct NotchView: View {
                               groups: model.displayedGroups,
                               isActive: isOpen,
                               missingItemIDs: store.missingItemIDs,
-                              copyingItemIDs: store.copyingItemIDs,
                               convertingItemIDs: store.convertingItemIDs,
                               sendingLabels: model.sendingLabels,
                               sendingItemIDs: Set(model.activeSends.keys),
@@ -313,7 +306,6 @@ struct NotchView: View {
                               dust: model.dust,
                               onDissolved: { model.tileDissolved($0) },
                               onTogglePinned: { model.togglePinned($0) },
-                              onToggleKeepCopy: keepCopyAction,
                               convertibleSelectionCount: model.convertibleSelectionCount,
                               copyableSelectionCount: model.copyableSelectionCount,
                               copyPulses: model.copyPulses,

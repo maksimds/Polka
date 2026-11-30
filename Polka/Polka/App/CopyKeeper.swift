@@ -1,11 +1,12 @@
 import AppKit
 import Combine
 
-/// Keeps Polka's copies in step with the shelf. It makes a copy when an item is set to
-/// keep one, receives the files apps hand over by promise, saves pictures pasted from
-/// the clipboard, and deletes a copy once no item uses it: when the item is removed or
-/// goes back to its original. A screenshot goes to the Trash instead, so
-/// one that was still needed can be found again.
+/// Keeps Polka's copies in step with the shelf. It receives the files apps hand over
+/// by promise, saves pictures pasted from the clipboard, hands both on to the "Save new
+/// files to" folder, and deletes a copy once no item uses it: when the item is removed,
+/// or, for a kept copy from before Keep a Copy was removed, goes back to its original.
+/// A screenshot goes to the Trash instead, so one that was still needed can be found
+/// again.
 ///
 /// Originals are never deleted. Only copy folders inside Polka's Copies folder are.
 @MainActor
@@ -18,6 +19,10 @@ final class CopyKeeper {
     /// from under the copy.
     private var foldersInUse: [String: Bool] = [:]
     private var watcher: AnyCancellable?
+    /// Moves promised files, pasted pictures and files from nearby Macs out to the
+    /// "Save new files to" folder once they're whole. Without it (in tests) they stay
+    /// copies with no original, as they all were before that setting.
+    var saver: FileSaver?
     /// Where apps write promised files from. The files land in the Copies folder.
     private let promiseQueue: OperationQueue = {
         let queue = OperationQueue()
@@ -38,43 +43,33 @@ final class CopyKeeper {
         }
     }
 
-    // MARK: - Keeping a copy
+    // MARK: - Kept copies, from before Keep a Copy was removed
 
-    /// Copies a file item's original into Polka's folder in the background, then
-    /// points the item at the copy. Returns false if the copy couldn't be made.
-    func keepCopy(of id: ShelfItem.ID) async -> Bool {
-        guard let item = store.items.first(where: { $0.id == id }),
-              item.storageMode == .reference,
-              case .file(let path, _) = item.source,
-              !store.copyingItemIDs.contains(id) else { return false }
-
-        store.setCopying(id, true)
-        defer { store.setCopying(id, false) }
-
-        let copies = self.copies
-        let original = URL(fileURLWithPath: path)
-        // A large file or folder can take a while, so the copy runs off the main thread.
-        let result = await Task.detached(priority: .userInitiated) {
-            Result { try copies.copy(original) }
-        }.value
-
-        switch result {
-        case .success(let copy):
-            guard store.useCopy(id: id, at: copy) else {
-                // The item was removed, or changed, while it was being copied.
-                if let name = copies.folderName(containing: copy.path) {
-                    copies.removeFolder(named: name)
-                }
-                return false
+    /// Tidies up the kept copies a shelf saved before "Keep a Copy" was removed
+    /// (2026-11-29) may still hold, once, at launch. A tile whose original can be found
+    /// points back at it, and its copy, no longer used, is deleted. One whose original
+    /// is gone has its copy, the only one left, moved to the "Save new files to"
+    /// folder and points at it there, a file of yours; if that fails, it stays a copy
+    /// with no original, like a promised file. An original on a disk that isn't
+    /// connected counts as gone.
+    func retireKeptCopies() async {
+        let ids = store.keptCopyIDs
+        guard !ids.isEmpty else { return }
+        var returned = 0
+        for id in ids {
+            if store.returnToOriginal(id: id) {
+                returned += 1
+                continue
             }
-            Log.storage.info("Keeping a copy of \(item.title, privacy: .private)")
-            return true
-        case .failure(let error):
-            Log.storage.error("""
-                Could not copy \(item.title, privacy: .private): \(error.logCode, privacy: .public), \(error.localizedDescription, privacy: .private)
-                """)
-            return false
+            guard let item = store.items.first(where: { $0.id == id }),
+                  case .file(let path, _) = item.source else { continue }
+            let copy = URL(fileURLWithPath: path)
+            let saved = FileManager.default.fileExists(atPath: copy.path) ? await saver?.save(copy) : nil
+            store.retireKeptCopy(id: id, savedAt: saved)
         }
+        Log.storage.info("""
+            Tidied up \(ids.count, privacy: .public) kept copies, \(returned, privacy: .public) back to their originals
+            """)
     }
 
     // MARK: - File promises
@@ -154,23 +149,59 @@ final class CopyKeeper {
         }
         // Apps write where they're asked, but anything that lands elsewhere is only
         // ever referenced, so Polka never deletes it.
-        let mode: ShelfItem.StorageMode = copies.folderName(containing: url.path) != nil ? .copy : .reference
+        let isCopy = copies.folderName(containing: url.path) != nil
         Log.drop.info("Received promised file \(url.lastPathComponent, privacy: .private)")
-        // A folder removed meanwhile means the shelf itself.
-        store.add([ShelfItem.Draft(fileURL: url, storageMode: mode)], in: folderID)
+        guard isCopy, let saver else {
+            // A folder removed meanwhile means the shelf itself.
+            store.add([ShelfItem.Draft(fileURL: url, storageMode: isCopy ? .copy : .reference)], in: folderID)
+            return
+        }
+        Task {
+            let draft = await saver.draft(for: url)
+            store.add([draft], in: folderID)
+        }
     }
 
     // MARK: - Pasted pictures
 
     /// "Paste Image": saves a picture from the clipboard into a new copy folder in the
-    /// background, then adds it to the shelf like a photo dragged in from Photos: a copy
-    /// with no original, in the shelf folder `folderID` if one was open (FR-26).
+    /// background, then adds it to the shelf like a photo dragged in from Photos: moved
+    /// to the "Save new files to" folder, or a copy with no original if it can't go
+    /// there, in the shelf folder `folderID` if one was open (FR-26).
     /// Returns the new item, or nil if the picture couldn't be saved.
     func addPastedImage(_ image: PastedImage,
                         in folderID: ShelfItem.ID? = nil,
                         at date: Date = Date()) async -> ShelfItem? {
         guard let file = await savePastedImage(image, at: date) else { return nil }
-        return store.add([ShelfItem.Draft(fileURL: file, storageMode: .copy)], in: folderID).added.first
+        let draft = await saver?.draft(for: file) ?? ShelfItem.Draft(fileURL: file, storageMode: .copy)
+        return store.add([draft], in: folderID).added.first
+    }
+
+    // MARK: - Files from nearby Macs
+
+    /// What an accepted offer brought, with each file moved out of its copy folder to
+    /// the "Save new files to" folder, as AirDrop puts files in Downloads. It stays
+    /// quarantined (`NearbyFileSink`). A file that can't go there stays a copy.
+    func save(_ received: [NearbyReceivedItem]) async -> [NearbyReceivedItem] {
+        guard let saver else { return received }
+        var result: [NearbyReceivedItem] = []
+        var kept: [String] = []
+        for item in received {
+            guard case let .file(url) = item else {
+                result.append(item)
+                continue
+            }
+            if let saved = await saver.save(url) {
+                result.append(.savedFile(saved))
+            } else {
+                result.append(item)
+                kept.append(url.lastPathComponent)
+            }
+        }
+        if let message = FileSaver.keptMessage(for: kept, folderName: saver.folderName) {
+            saver.onNotice?(message)
+        }
+        return result
     }
 
     /// Saves a picture from the clipboard into a new copy folder, as "Pasted Image …",

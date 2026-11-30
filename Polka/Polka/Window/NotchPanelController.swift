@@ -14,6 +14,8 @@ final class NotchPanelController {
     private let fileChooser: FileChooser
     /// Nearby Sharing: offers from other Macs open the panel by themselves.
     private let nearby: NearbyService?
+    /// Moves files from nearby Macs on to the "Save new files to" folder.
+    private let copies: CopyKeeper?
     private let model: NotchViewModel
     private let dragMonitor = GlobalDragMonitor()
     private let dragSource: ShelfDragSource
@@ -100,6 +102,7 @@ final class NotchPanelController {
         self.share = share
         self.fileChooser = fileChooser
         self.nearby = nearby
+        self.copies = copies
         self.openSettings = openSettings
         dragSource = ShelfDragSource(images: images)
         model = NotchViewModel(store: store, copies: copies, converter: converter, compressor: compressor)
@@ -652,7 +655,7 @@ final class NotchPanelController {
     /// written for it (`TextPreviewFile`).
     private func show(_ items: [ShelfItem]) {
         let files = items.compactMap { item -> URL? in
-            guard case .text(let text) = item.source else { return item.urlToOpen() }
+            guard case .text(let text) = item.source else { return item.url }
             return TextPreviewFile.write(text, named: item.displayName, id: item.id)
         }
         guard !files.isEmpty else { return }
@@ -1055,10 +1058,27 @@ final class NotchPanelController {
     private var arrivalWaiting = false
 
     private func received(_ items: [NearbyReceivedItem], from senderName: String, withoutAsking: Bool) {
+        guard let copies else {
+            land(items, from: senderName, withoutAsking: withoutAsking)
+            return
+        }
+        // Files move on to the "Save new files to" folder first.
+        Task {
+            let saved = await copies.save(items)
+            land(saved, from: senderName, withoutAsking: withoutAsking)
+        }
+    }
+
+    private func land(_ items: [NearbyReceivedItem], from senderName: String, withoutAsking: Bool) {
         model.receiveNearby(items, from: senderName, withoutAsking: withoutAsking)
         guard withoutAsking else { return }
         arrivalWaiting = true
         showNextOffer()
+    }
+
+    /// A message in the panel, from outside it (`FileSaver`).
+    func showNotice(_ message: String) {
+        model.showNotice(message)
     }
 
     /// Opens the shelf by itself to show what a remembered Mac sent (NS-18), scrolled

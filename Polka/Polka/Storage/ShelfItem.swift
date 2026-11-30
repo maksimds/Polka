@@ -33,7 +33,8 @@ struct ShelfItem: Identifiable, Codable, Equatable {
         case copy
     }
 
-    /// The file a kept copy was made from, so the item can go back to it.
+    /// The file a kept copy was made from, on shelves saved before Keep a Copy was
+    /// removed (see `ShelfItem.original`).
     struct Original: Codable, Equatable {
         var path: String
         var bookmark: Data?
@@ -85,8 +86,10 @@ struct ShelfItem: Identifiable, Codable, Equatable {
     /// For links: what the preview fetch found. Nil until it has run, which also
     /// means shelves saved before previews existed still load.
     var linkPreview: LinkPreview? = nil
-    /// For a kept copy: the original it was made from. Nil for references, and for
-    /// files an app handed over as a promise, which never had an original on disk.
+    /// For a kept copy, from a shelf saved before "Keep a Copy" was removed
+    /// (2026-11-29): the original it was made from. Read once at launch, when the tile
+    /// goes back to its original, or its copy to the "Save new files to" folder
+    /// (`CopyKeeper.retireKeptCopies`), and then cleared. Nil for everything else.
     var original: Original? = nil
     /// A name given with "Rename", shown on the tile instead of `title`. It's only the
     /// tile's label: the file keeps its own name and the link its address. Nil for the
@@ -134,16 +137,6 @@ extension ShelfItem {
     /// A folder made on the shelf (FR-26), not a folder on disk.
     var isShelfFolder: Bool {
         kind == .shelfFolder
-    }
-
-    /// What opening the item opens, and what Quick Look and Get Info show: a kept
-    /// copy's original while it can still be found, since that's the real file,
-    /// otherwise the item's own file. A link's web address.
-    func urlToOpen(fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> URL {
-        if let original, fileExists(original.path) {
-            return URL(fileURLWithPath: original.path)
-        }
-        return url
     }
 
     /// A shelf folder's own order (see `sortBy`).
@@ -211,16 +204,11 @@ extension ShelfItem {
         }
     }
 
-    /// Everything this item stands for when checking a drop for duplicates. A kept
-    /// copy still stands for its original, so dropping the original again adds nothing.
-    /// A shelf folder stands for nothing, so two can have the same name.
+    /// Everything this item stands for when checking a drop for duplicates: its file,
+    /// link or text. A shelf folder stands for nothing, so two can have the same name.
     var dedupeKeys: [String] {
         guard !isShelfFolder else { return [] }
-        var keys = [source.dedupeKey]
-        if let original {
-            keys.append(Source.file(path: original.path, bookmark: nil).dedupeKey)
-        }
-        return keys
+        return [source.dedupeKey]
     }
 }
 

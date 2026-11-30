@@ -78,14 +78,16 @@ Type the new name and press **Return**, or press **Esc** to keep the old one. Te
 ### Remove
 Point at an item and click the **×** on its corner, or right-click and choose **Remove**. This only takes it off the shelf. Your file stays where it is. Removing a folder puts the items inside it back on the shelf.
 
-### Keep a copy
-Polka remembers where your files are and follows them if you move or rename them. If you delete a file, its item shows **Unavailable**. To keep an item safe, right-click it and choose **Keep a Copy**. Polka then saves its own copy.
+### Where your files are
+Polka remembers where your files are and follows them if you move or rename them. If you delete a file, its item shows **Unavailable**.
+
+Files that Polka makes or receives, such as pictures you paste, photos dragged from Photos, zips, screenshots and files from nearby Macs, are saved to your **Documents** folder. To save them somewhere else, open Settings and choose a folder under **Save new files to**. Removing their items leaves the files there.
 
 ### Convert to PDF
 Right-click a document (Word, RTF or plain text) and choose **Convert to PDF**. The PDF is saved next to the original and added to the shelf. Your Mac may ask once if Polka can save to that folder. Click **Allow**.
 
 ### Screenshots
-In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them. When you remove one, its file goes to the Trash.
+In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them, and are saved in the same folder as other new files.
 
 ### Send to a Mac nearby
 Polka can send items straight to another Mac's shelf, without AirDrop.

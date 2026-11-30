@@ -9,8 +9,6 @@ struct ShelfItemTile: View {
     let item: ShelfItem
     /// False when the original file can't be found (FR-15).
     let isAvailable: Bool
-    /// True while Polka is making a copy of the file.
-    let isCopying: Bool
     /// True while Polka is making a PDF of the document.
     let isConverting: Bool
     let isSelected: Bool
@@ -59,8 +57,6 @@ struct ShelfItemTile: View {
     let selectionCount: Int
     /// "Pin" or "Unpin": this item alone.
     let onTogglePinned: @MainActor () -> Void
-    /// Nil when Polka has nowhere to keep copies.
-    let onToggleKeepCopy: (@MainActor () -> Void)?
     /// How many selected documents "Convert to PDF" would convert, for the menu's
     /// "Convert 3 Items to PDF".
     let convertibleSelectionCount: Int
@@ -157,7 +153,6 @@ struct ShelfItemTile: View {
         if item.isShelfFolder {
             return isCompressing ? "Compressing…" : Self.folderLine(count: folderItemCount)
         }
-        if isCopying { return "Copying…" }
         if isConverting { return "Converting…" }
         if isCompressing { return "Compressing…" }
         if let sendingLabel { return sendingLabel }
@@ -173,14 +168,11 @@ struct ShelfItemTile: View {
     /// Finder does, links as Safari does, and text as Notes does. "Send To" (Nearby
     /// Sharing) right after it, for files, links and text but not folders, closes the
     /// group; while the tile is being sent, "Stop Sending" is there instead. Then where
-    /// the tile is and how Polka keeps it: "Move To", "Pin", which reads "Unpin" on a
-    /// pinned tile as in Notes and Messages, and for files and folders "Keep a Copy",
-    /// checked for a copy.
+    /// the tile is: "Move To", and "Pin", which reads "Unpin" on a pinned tile as in
+    /// Notes and Messages.
     /// Links and text have no file to show or copy, so they skip those. "Remove" comes
-    /// last, set apart. Unchecking "Keep a Copy" goes back to the original, so it can't
-    /// be unchecked for a promised file, a pasted picture or a screenshot, which have
-    /// none. A document (docx, doc, rtf, rtfd, odt, txt) also gets "Convert to PDF" in a
-    /// group of its own, since it makes a new file rather than changing how Polka keeps
+    /// last, set apart. A document (docx, doc, rtf, rtfd, odt, txt) also gets "Convert
+    /// to PDF" in a group of its own, since it makes a new file rather than changing
     /// this one.
     private var menuEntries: [TileDragView.MenuEntry] {
         if item.isShelfFolder { return folderMenuEntries }
@@ -212,7 +204,7 @@ struct ShelfItemTile: View {
         // named by its real name, as its zip is. This tile alone.
         if item.kind == .folder, let onCompress {
             entries.append(TileDragView.MenuEntry(title: "Compress \u{201C}\(item.url.lastPathComponent)\u{201D}",
-                                                  isEnabled: isAvailable && !isCopying && !isCompressing,
+                                                  isEnabled: isAvailable && !isCompressing,
                                                   action: onCompress))
         }
         // A file that can't be found has nothing to send. In a selection, missing
@@ -244,19 +236,12 @@ struct ShelfItemTile: View {
             }
             entries.append(sendTo)
         }
-        // Where the tile is on the shelf, then how Polka keeps it. Left out when
-        // there's nowhere to move it, and Pin starts the group instead.
+        // Where the tile is on the shelf. Move To is left out when there's nowhere to
+        // move it, and Pin starts the group instead.
         entries.append(moveToEntry)
         // Always enabled: past the limit, choosing it says why nothing was pinned.
         entries.append(TileDragView.MenuEntry(title: item.isPinned ? "Unpin" : "Pin",
                                               action: onTogglePinned))
-        if isFile, let onToggleKeepCopy {
-            let isCopy = item.storageMode == .copy
-            entries.append(TileDragView.MenuEntry(title: "Keep a Copy",
-                                                  isChecked: isCopy,
-                                                  isEnabled: !isCopying && (isCopy ? item.original != nil : isAvailable),
-                                                  action: onToggleKeepCopy))
-        }
         if let onConvertToPDF, PDFConversion.canConvert(item) {
             let convertCount = isSelected ? max(convertibleSelectionCount, 1) : 1
             entries.append(TileDragView.MenuEntry(title: convertCount > 1 ? "Convert \(convertCount) Items to PDF"
@@ -278,7 +263,7 @@ struct ShelfItemTile: View {
     /// Quick Look, Get Info, Copy and Rename, which renames it on disk, since there's no
     /// label to keep; Compress for a folder; Share and Send To; then "Add to Shelf",
     /// set apart; and Convert to PDF for a document, as on the shelf. Nothing about
-    /// how the shelf keeps an item (Pin, Move To, Keep a Copy), and no "Remove", since
+    /// where the shelf keeps an item (Pin, Move To), and no "Remove", since
     /// Polka never deletes your files.
     private var diskMenuEntries: [TileDragView.MenuEntry] {
         var entries: [TileDragView.MenuEntry] = []
@@ -403,7 +388,7 @@ struct ShelfItemTile: View {
         switch item.kind {
         case .file, .folder:
             underneath = TileDragView.MenuEntry(title: item.kind == .folder ? "Rename Folder" : "Rename File",
-                                                isEnabled: isAvailable && !isCopying && !isConverting,
+                                                isEnabled: isAvailable && !isConverting,
                                                 action: { onRename(.file) })
         case .link:
             underneath = TileDragView.MenuEntry(title: "Edit Address", action: { onRename(.address) })
@@ -749,12 +734,12 @@ struct ShelfItemTile: View {
     /// The field the name turns into, like Finder's: a dark box with a focus ring,
     /// as wide as what's typed, and at most as wide as the tile, ring included, so
     /// the grid's edge never cuts the ring off. A longer name scrolls inside it.
-    /// What the rename field starts with: the tile's label, the file's name on disk
-    /// (the original's, for a kept copy), or the link's address.
+    /// What the rename field starts with: the tile's label, the file's name on disk,
+    /// or the link's address.
     private var renameStartText: String {
         switch renameKind {
         case .label: return item.displayName
-        case .file: return item.urlToOpen().lastPathComponent
+        case .file: return item.url.lastPathComponent
         case .address: return item.url.absoluteString
         }
     }

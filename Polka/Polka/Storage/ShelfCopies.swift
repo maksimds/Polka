@@ -1,7 +1,10 @@
 import Foundation
 
-/// Polka's own files, in its Copies folder: kept copies, files that apps hand over by
-/// promise, pictures pasted from the clipboard, and screenshots.
+/// Polka's own files, in its Copies folder: files that apps hand over by promise,
+/// pictures pasted from the clipboard, zips, PDFs, files from nearby Macs and
+/// screenshots while they're made or received (then they move on to the "Save new
+/// files to" folder, `FileSaver`), those that couldn't go there, and kept copies left
+/// from before Keep a Copy was removed.
 ///
 /// Each copy sits in a folder of its own, `Copies/<UUID>/<file name>`, so it keeps its
 /// real name when dragged out. Only folders named like that, directly inside Copies,
@@ -22,22 +25,6 @@ struct ShelfCopies {
         let url = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
-    }
-
-    /// Duplicates a file or folder into a new copy folder and returns where the copy is.
-    /// If the copy fails partway, its folder is removed so nothing half-copied stays.
-    func copy(_ original: URL) throws -> URL {
-        let destinationFolder = try makeFolder()
-        let destination = destinationFolder.appendingPathComponent(original.lastPathComponent)
-        do {
-            // On the same APFS disk this is a clone: instant, and it takes no extra space
-            // until one of the two files changes.
-            try FileManager.default.copyItem(at: original, to: destination)
-        } catch {
-            try? FileManager.default.removeItem(at: destinationFolder)
-            throw error
-        }
-        return destination
     }
 
     /// Saves `data` as a file called `name` in a new copy folder and returns where it is.
@@ -91,8 +78,11 @@ struct ShelfCopies {
             Log.storage.error("Refused to delete \(name, privacy: .private): not one of Polka's copy folders")
             return
         }
+        let url = folder.appendingPathComponent(name, isDirectory: true)
+        // Already gone: a file moved out to the save folder takes its folder with it.
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
         do {
-            try FileManager.default.removeItem(at: folder.appendingPathComponent(name, isDirectory: true))
+            try FileManager.default.removeItem(at: url)
         } catch {
             Log.storage.error("Could not delete a copy: \(error.logCode, privacy: .public), \(error.localizedDescription, privacy: .private)")
         }
