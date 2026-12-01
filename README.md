@@ -137,6 +137,9 @@ Click the tray icon in the menu bar and choose **Open at Login**, or turn it on 
 ### More than one screen
 The shelf follows your pointer to whichever screen you're using.
 
+### Updates
+Polka checks for a new version every few hours. When there is one, **New update available** shows under the notch. Open the shelf and click the blue **Update** button at the top, where the broom and coffee cup usually are, to open the download page, then download and install it the same way as the first time. Click the **×** next to it to skip that version; Polka tells you again when the next one comes out.
+
 ### Get help
 Click Polka's icon in the Dock, then open the **Help** menu at the top of your screen:
 - **Polka Help** (or **Command-? (⌘?)**) opens a guide to everything in this list, with a search box. You can also type in the Help menu's search box, and matching help topics show up under the menu items.

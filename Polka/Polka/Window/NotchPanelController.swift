@@ -19,6 +19,9 @@ final class NotchPanelController {
     private let model: NotchViewModel
     /// The header's coffee cup: `caffeinate -d` on or off.
     private let caffeinator: Caffeinator
+    /// Newer Polka releases on GitHub (FR-30): the closed notch's sign, the header's
+    /// Update button.
+    private let updates: UpdateChecker
     /// Clean's Tidy Up and Explorer (FR-29), whose questions keep the panel open.
     private let tidyUp: TidyUp
     private let explorer: Explorer
@@ -104,12 +107,14 @@ final class NotchPanelController {
          fileChooser: FileChooser,
          nearby: NearbyService? = nil,
          caffeinator: Caffeinator,
+         updates: UpdateChecker,
          tidyUp: TidyUp,
          explorer: Explorer,
          uninstaller: Uninstaller,
          openSettings: @escaping @MainActor () -> Void) {
         self.store = store
         self.caffeinator = caffeinator
+        self.updates = updates
         self.tidyUp = tidyUp
         self.explorer = explorer
         self.uninstaller = uninstaller
@@ -132,6 +137,7 @@ final class NotchPanelController {
         let hostingView = NSHostingView(rootView: NotchView(model: model,
                                                             store: store,
                                                             caffeinator: caffeinator,
+                                                            updates: updates,
                                                             tidyUp: tidyUp,
                                                             explorer: explorer,
                                                             explorerActions: explorerActions,
@@ -242,6 +248,12 @@ final class NotchPanelController {
             .removeDuplicates()
             .sink { [weak self] shown in self?.updateShortcuts(isCleanShown: shown) }
             .store(in: &cancellables)
+        // The update sign under the closed notch (FR-30): the shape grows to show it,
+        // and hovering it opens the shelf.
+        updates.$isSignShown
+            .removeDuplicates()
+            .sink { [weak self] shown in self?.model.isUpdateSignShown = shown }
+            .store(in: &cancellables)
         shortcuts.onPaste = { [weak self] in self?.pasteFromShortcut() }
         shortcuts.onCopy = { [weak self] in self?.copyFromShortcut() }
 
@@ -346,6 +358,9 @@ final class NotchPanelController {
         // Only take mouse and drag events when there is something to interact with.
         updateMouseEvents(state: state)
         if state == .collapsed { collapsedAt = .now }
+        // The shelf is open, with the Update button in its header: the sign on the
+        // closed notch has done its job for this release.
+        if state == .expanded { updates.signSeen() }
         if state != .collapsed { cancelHover() }
         if state != .expanded { cancelDelayedCollapse() }
         // Something on the panel may have ended, so a waiting offer can open now.
@@ -768,7 +783,7 @@ final class NotchPanelController {
 
         switch model.state {
         case .collapsed:
-            if geometry.hoverRect(area: settings.hoverArea).contains(point) {
+            if hoverRect(geometry).contains(point) {
                 scheduleExpand()
             } else {
                 cancelHover()
@@ -835,14 +850,14 @@ final class NotchPanelController {
 
     private func swellIfStillHovering() {
         guard let geometry, model.state == .collapsed,
-              geometry.hoverRect(area: settings.hoverArea).contains(NSEvent.mouseLocation) else { return }
+              hoverRect(geometry).contains(NSEvent.mouseLocation) else { return }
         model.isAboutToOpen = true
     }
 
     private func expandIfStillHovering() {
         hoverTask = nil
         guard let geometry, model.state == .collapsed,
-              geometry.hoverRect(area: settings.hoverArea).contains(NSEvent.mouseLocation) else {
+              hoverRect(geometry).contains(NSEvent.mouseLocation) else {
             cancelHover()
             return
         }
@@ -876,6 +891,13 @@ final class NotchPanelController {
     }
 
     // MARK: - Leaving while a message is showing
+
+    /// Where hovering opens the shelf: the notch and the Hover area setting's margin,
+    /// and the update sign under the closed notch while it shows (FR-30).
+    private func hoverRect(_ geometry: NotchGeometry) -> CGRect {
+        geometry.hoverRect(area: settings.hoverArea,
+                           extraBelow: model.isUpdateSignShown ? NotchViewModel.updateSignHeight : 0)
+    }
 
     private func isPointerNearPanel(_ geometry: NotchGeometry) -> Bool {
         let shelf = geometry.expandedRect(size: model.expandedSize).insetBy(dx: -leaveMargin, dy: -leaveMargin)
@@ -996,7 +1018,7 @@ final class NotchPanelController {
             followPointer()
         case .collapsed, .expanded:
             followPointerIfSettled()
-            if let geometry, geometry.hoverRect(area: settings.hoverArea).contains(NSEvent.mouseLocation) {
+            if let geometry, hoverRect(geometry).contains(NSEvent.mouseLocation) {
                 openDropZone()
             }
         case .draggingOut, .addingLink, .offer:

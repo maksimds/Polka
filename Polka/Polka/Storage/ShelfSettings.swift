@@ -179,6 +179,25 @@ struct ShelfSettings {
     static func nearbyName(typed: String, macName: String) -> String {
         NearbyName.clean(typed) ?? NearbyName.clean(macName) ?? "Mac"
     }
+
+    // MARK: - Updates
+
+    static let skippedUpdateKey = "updateSkippedVersion"
+    static let updateSignSeenKey = "updateSignSeenVersion"
+
+    /// The release whose Update button was dismissed with its × (FR-30). It, and
+    /// anything older, isn't offered again.
+    var skippedUpdate: AppVersion? {
+        get { defaults.string(forKey: Self.skippedUpdateKey).flatMap(AppVersion.init) }
+        nonmutating set { defaults.set(newValue?.description, forKey: Self.skippedUpdateKey) }
+    }
+
+    /// The release the closed notch's sign was last shown for until the shelf opened.
+    /// The sign shows once per release.
+    var updateSignSeen: AppVersion? {
+        get { defaults.string(forKey: Self.updateSignSeenKey).flatMap(AppVersion.init) }
+        nonmutating set { defaults.set(newValue?.description, forKey: Self.updateSignSeenKey) }
+    }
 }
 
 /// Settings' "Receive From" for Nearby Sharing.

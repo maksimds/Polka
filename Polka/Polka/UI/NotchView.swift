@@ -7,6 +7,8 @@ struct NotchView: View {
     @ObservedObject var store: ShelfStore
     /// The coffee cup left of the notch: caffeinate on or off (FR-28).
     @ObservedObject var caffeinator: Caffeinator
+    /// A newer Polka on GitHub (FR-30): the Update button in place of the broom and cup.
+    @ObservedObject var updates: UpdateChecker
     /// Clean's Tidy Up and Explorer (FR-29). Watched by their own pages, not here.
     let tidyUp: TidyUp
     let explorer: Explorer
@@ -52,6 +54,8 @@ struct NotchView: View {
     /// The arrow in Clean's header, and "Polka" there, both back to the shelf.
     @State private var isCleanReturnHovered = false
     @State private var isCleanBackHovered = false
+    @State private var isUpdateHovered = false
+    @State private var isUpdateDismissHovered = false
 
     /// How much the closed notch swells just before it opens.
     private static let hoverGrowth = CGSize(width: 14, height: 4)
@@ -146,6 +150,8 @@ struct NotchView: View {
         .animation(shapeAnimation, value: model.state)
         // The same spring as the opening, so the swell flows into it without a seam.
         .animation(reduceMotion ? nil : Self.openSpring, value: model.isAboutToOpen)
+        // The update sign arriving grows the closed shape down with the opening's spring.
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : Self.openSpring, value: model.isUpdateSignShown)
         .animation(.easeOut(duration: 0.15), value: model.notice)
         .animation(.easeOut(duration: 0.15), value: model.nearbyReceiving.first?.id)
     }
@@ -169,6 +175,12 @@ struct NotchView: View {
                 }
                 // Hidden tiles can't be clicked or hovered.
                 .allowsHitTesting(isOpen)
+            if model.state == .collapsed, model.isUpdateSignShown {
+                UpdateSign()
+                    .frame(width: model.notchSize.width, height: NotchViewModel.updateSignHeight)
+                    .padding(.top, model.notchSize.height)
+                    .transition(.opacity)
+            }
             if model.state == .dropReady {
                 dropZone
                     .frame(width: model.expandedSize.width, height: model.expandedSize.height)
@@ -606,19 +618,32 @@ struct NotchView: View {
 
     /// The buttons left of the notch: the broom (FR-29), then the coffee cup (FR-28).
     /// The cup's right edge is as far from the notch as the header's symbols are from
-    /// each other, and the broom as far again from the cup.
+    /// each other, and the broom as far again from the cup. While a newer Polka is
+    /// offered (FR-30), the Update button and its × take their place.
     ///
     /// Only on the shelf itself: inside a folder the path needs the room. They're
     /// hidden with opacity rather than left out, so the buttons aren't rebuilt each time.
     private var leftOfNotchButtons: some View {
         let isShown = model.placeTitles.count == 1
+        let hasUpdate = updates.offered != nil
         let roomLeftOfNotch = (model.expandedSize.width - model.notchSize.width) / 2 - Glass.headerSymbolSpacing
         return HStack(spacing: 0) {
-            HStack(spacing: Glass.headerSymbolSpacing) {
-                cleanButton(isShown: isShown)
-                caffeinateButton(isShown: isShown)
+            ZStack(alignment: .trailing) {
+                HStack(spacing: Glass.headerSymbolSpacing) {
+                    cleanButton(isShown: isShown && !hasUpdate)
+                    caffeinateButton(isShown: isShown && !hasUpdate)
+                }
+                .fixedSize()
+                .opacity(hasUpdate ? 0 : 1)
+                .allowsHitTesting(!hasUpdate)
+                .accessibilityHidden(hasUpdate)
+                updateButtons(isShown: isShown && hasUpdate)
+                    .fixedSize()
+                    .opacity(hasUpdate ? 1 : 0)
+                    .allowsHitTesting(hasUpdate)
+                    .accessibilityHidden(!hasUpdate)
             }
-            .fixedSize()
+            .animation(.easeOut(duration: 0.2), value: hasUpdate)
             .frame(width: max(roomLeftOfNotch, 0), alignment: .trailing)
             Spacer(minLength: 0)
         }
@@ -629,6 +654,41 @@ struct NotchView: View {
         .accessibilityHidden(!isShown)
         .animation(.easeOut(duration: 0.15), value: isShown)
     }
+
+    /// The Update button (FR-30), which opens the release's page in the browser, and
+    /// its ×, which skips this release. The × is as far from the notch as the cup was.
+    private func updateButtons(isShown: Bool) -> some View {
+        HStack(spacing: Self.updateDismissSpacing) {
+            Button {
+                model.state = .collapsed
+                updates.openReleasePage()
+            } label: {
+                UpdateButtonLabel(isGlowing: isUpdateHovered && isShelfShown)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(updates.offered.map { "Update to Polka \($0.version)" } ?? "Update")
+            .overlay {
+                HeaderHoverArea(isActive: isShelfShown && isShown) { isUpdateHovered = $0 }
+            }
+            Button {
+                updates.skip()
+            } label: {
+                UpdateDismissSymbol(height: model.notchSize.height,
+                                    isGlowing: isUpdateDismissHovered && isShelfShown)
+                    .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Skip This Update")
+            .overlay {
+                HeaderHoverArea(isActive: isShelfShown && isShown) { isUpdateDismissHovered = $0 }
+                    .padding(-Glass.headerClickMargin)
+            }
+        }
+    }
+
+    /// Between the Update button and its ×: the ×'s click margin, so the two don't overlap.
+    private static let updateDismissSpacing: CGFloat = Glass.headerClickMargin
 
     /// The broom: sweeps, and once its first stroke has kicked up the dust, the shelf
     /// turns into Clean (FR-29). With Reduce Motion it glows and Clean opens at once.

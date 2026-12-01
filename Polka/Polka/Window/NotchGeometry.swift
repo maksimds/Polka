@@ -61,9 +61,13 @@ struct NotchGeometry {
     }
 
     /// Area that opens the panel when the pointer stays in it: the notch plus the
-    /// margin the Hover area setting asks for.
-    func hoverRect(area: HoverArea) -> CGRect {
-        Self.hoverRect(around: notchRect, area: area)
+    /// margin the Hover area setting asks for. `extraBelow` reaches further down, over
+    /// whatever the closed shape shows under the notch (the update sign, FR-30).
+    func hoverRect(area: HoverArea, extraBelow: CGFloat = 0) -> CGRect {
+        var notch = notchRect
+        notch.origin.y -= extraBelow
+        notch.size.height += extraBelow
+        return Self.hoverRect(around: notch, area: area)
     }
 
     /// Every size keeps 4 points above the notch. The pointer at the very top of a
