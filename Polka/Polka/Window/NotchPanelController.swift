@@ -222,6 +222,12 @@ final class NotchPanelController {
                 self?.updateShortcuts(state: state, isRenaming: renaming != nil)
             }
             .store(in: &cancellables)
+        // Clean (FR-29) shows no tiles to paste among or copy, so they're off there too.
+        model.$cleanTab
+            .map { $0 != nil }
+            .removeDuplicates()
+            .sink { [weak self] shown in self?.updateShortcuts(isCleanShown: shown) }
+            .store(in: &cancellables)
         shortcuts.onPaste = { [weak self] in self?.pasteFromShortcut() }
         shortcuts.onCopy = { [weak self] in self?.copyFromShortcut() }
 
@@ -490,7 +496,8 @@ final class NotchPanelController {
     /// header, a message or the clear room around the shape. Like a click on free space
     /// (and a right-click on the desktop), it clears the selection.
     private func freeSpaceMenu(at point: CGPoint) -> NSMenu? {
-        guard model.state == .expanded, model.gridGeometry.shelfArea.contains(point) else { return nil }
+        guard model.state == .expanded, !model.isCleanShown,
+              model.gridGeometry.shelfArea.contains(point) else { return nil }
         model.clearSelection()
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -506,7 +513,7 @@ final class NotchPanelController {
 
     /// Turns Cmd-V and Cmd-C on or off for where things stand now. `@Published` reports a change
     /// before it's made, so the state and renaming come from the caller when known.
-    private func updateShortcuts(state: NotchState? = nil, isRenaming: Bool? = nil) {
+    private func updateShortcuts(state: NotchState? = nil, isRenaming: Bool? = nil, isCleanShown: Bool? = nil) {
         let isOverPanel = geometry.map {
             $0.expandedRect(size: model.expandedSize).contains(NSEvent.mouseLocation)
         } ?? false
@@ -514,6 +521,7 @@ final class NotchPanelController {
                                                  isRenaming: isRenaming ?? (model.renamingItemID != nil),
                                                  isMenuOpen: isMenuOpen,
                                                  isSharing: share.isSharing,
+                                                 isCleanShown: isCleanShown ?? model.isCleanShown,
                                                  isPointerOverPanel: isOverPanel)
     }
 

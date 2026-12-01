@@ -57,6 +57,11 @@ final class NotchViewModel: ObservableObject {
             if state != .dropReady, dropZoneFolderID != nil {
                 dropZoneFolderID = nil
             }
+            // Closing the panel, or a drag from another app arriving, goes back to the
+            // shelf: the drop lands there, and the next hover opens it (FR-29).
+            if state == .collapsed || state == .dropReady, cleanTab != nil {
+                cleanTab = nil
+            }
             // Dust only rises over the open shelf.
             if state != .expanded {
                 finishDissolving(dissolvingItemIDs)
@@ -948,6 +953,36 @@ final class NotchViewModel: ObservableObject {
         clearSelection()
         itemToShow = nil
         openFolderID = id
+    }
+
+    // MARK: - Clean (FR-29)
+
+    /// The part of the Clean screen the open shelf has turned into, or nil while it
+    /// shows the shelf. Clean is a page of the open shelf, like a folder, so the panel
+    /// opens, collapses and stays open under a menu or Settings just as it does there.
+    @Published private(set) var cleanTab: CleanTab?
+    /// The part Clean showed last, so the broom opens it again.
+    private var lastCleanTab: CleanTab = .tidyUp
+
+    var isCleanShown: Bool { cleanTab != nil }
+
+    /// The broom: the shelf turns into Clean. Nothing on the shelf stays selected.
+    func openClean() {
+        guard state == .expanded, tileMove == nil, cleanTab == nil else { return }
+        renamingItemID = nil
+        clearSelection()
+        cleanTab = lastCleanTab
+    }
+
+    /// "Polka" or the return arrow in Clean's header: back to the shelf.
+    func closeClean() {
+        cleanTab = nil
+    }
+
+    func chooseCleanTab(_ tab: CleanTab) {
+        guard cleanTab != nil else { return }
+        cleanTab = tab
+        lastCleanTab = tab
     }
 
     /// "Polka" in the header, while a folder is open: back to the shelf, with the
