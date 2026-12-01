@@ -32,13 +32,33 @@ enum CleanTab: Int, CaseIterable {
 /// that part.
 struct CleanView: View {
     let tab: CleanTab
+    let tidyUp: TidyUp
+    let explorer: Explorer
+    let explorerActions: ExplorerActions
     let headerHeight: CGFloat
+    /// From the panel's sides to the page's edges: where the shelf's first and last
+    /// pictures start and end, so the lists line up with "Polka" and the arrow above
+    /// them, as the tiles do on the shelf.
+    let sideInset: CGFloat
     let onChoose: @MainActor (CleanTab) -> Void
+
+    /// From the screen's top to the top of "Polka"'s letters, which sit 5.7 pt above
+    /// the middle of the header strip (measured, at `GlassTitle`'s 15 pt bold), the
+    /// strip itself `NotchView.headerDrop` below the notch's middle. The tab bar sits
+    /// this far under the notch, and the page this far under the tab bar, at the
+    /// user's request.
+    static func gap(headerHeight: CGFloat) -> CGFloat {
+        headerHeight / 2 + NotchView.headerDrop - titleCapHalf
+    }
+
+    /// Half the height of "Polka"'s capitals, from the middle of its line, measured.
+    static let titleCapHalf: CGFloat = 5.7
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 10) {
+        let gap = Self.gap(headerHeight: headerHeight)
+        VStack(spacing: gap) {
             CleanTabBar(selection: tab, onChoose: onChoose)
             ZStack {
                 page
@@ -48,8 +68,8 @@ struct CleanView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.easeOut(duration: reduceMotion ? 0.1 : 0.15), value: tab)
         }
-        .padding(.top, headerHeight + 8)
-        .padding(.horizontal, NotchView.sideInset)
+        .padding(.top, headerHeight + gap)
+        .padding(.horizontal, sideInset)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -58,39 +78,69 @@ struct CleanView: View {
     private var page: some View {
         switch tab {
         case .tidyUp:
-            CleanPlaceholder(symbol: "sparkles",
-                             title: "Find junk you don't need",
-                             detail: "Caches, logs, crash reports and Xcode's leftovers in your Library")
+            TidyUpView(tidyUp: tidyUp)
         case .explorer:
-            CleanPlaceholder(symbol: "internaldrive",
-                             title: "See what takes up space",
-                             detail: "Your folders and files, biggest first")
+            ExplorerView(explorer: explorer, actions: explorerActions)
         }
     }
 }
 
-/// What a part shows before it has anything: its symbol in glass and two lines.
-private struct CleanPlaceholder: View {
-    let symbol: String
+/// A question over a Clean page, before anything is moved or deleted: the page dims,
+/// and a card in the header symbols' glass asks, with Cancel and the action, tinted
+/// blue, or red for what deletes for good. A click on the dimmed page cancels.
+/// Asked in the panel, since a system alert would take the focus from your app.
+struct CleanQuestionCard: View {
     let title: String
     let detail: String
+    let confirm: String
+    let tint: Color
+    let onCancel: @MainActor () -> Void
+    let onConfirm: @MainActor () -> Void
+
+    /// #FF6B5E, the pin's red: for what deletes for good.
+    static let deleteColor = GlassPinBadge.tint
+    /// How far the dim reaches past the page, and its corners' radius.
+    static let dimOutset: CGFloat = 8
+    static let dimRadius: CGFloat = 14
 
     var body: some View {
-        VStack(spacing: 8) {
-            GlassGlyph(gloss: GlassHeaderSymbol.gloss) {
-                Image(systemName: symbol)
-                    .font(.system(size: 26, weight: .medium))
+        ZStack {
+            // Dims the page, and takes the clicks meant for it. Reaches a little past
+            // the page, with rounder corners, so the buttons on the page's corners are
+            // dimmed whole rather than cut off by the dim's own corners.
+            Color.black.opacity(0.55)
+                .clipShape(RoundedRectangle(cornerRadius: Self.dimRadius, style: .continuous))
+                .padding(-Self.dimOutset)
+                .onTapGesture { onCancel() }
+            VStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    CleanGlassButton(title: "Cancel") { onCancel() }
+                    CleanGlassButton(title: confirm, tint: tint) { onConfirm() }
+                }
+                .padding(.top, 6)
             }
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
-            Text(detail)
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.55))
-                .multilineTextAlignment(.center)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(width: 300)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.1))
+                    GlassSurface(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .shadow(color: .black.opacity(0.5), radius: 10, y: 3)
+            }
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 6)
+        .transition(.opacity)
     }
 }
 

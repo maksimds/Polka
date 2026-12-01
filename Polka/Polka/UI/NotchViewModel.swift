@@ -1831,6 +1831,17 @@ final class NotchViewModel: ObservableObject {
 
     /// "report.pdf is already on the shelf", or "already in Work" when the tile is in
     /// a shelf folder, so you know where to find it.
+    /// Clean's Explorer, "Add to Shelf": a file or folder from disk onto the shelf
+    /// itself, as a tile pointing at it. Returns what to say in Explorer, which shows
+    /// instead of the shelf.
+    func addToShelf(fileAt url: URL) -> String {
+        let result = store.add([ShelfItem.Draft(fileURL: url)], in: nil)
+        if let message = alreadyOnShelfMessage(for: result.duplicates) {
+            return message
+        }
+        return "Added \(url.lastPathComponent) to the shelf"
+    }
+
     private func alreadyOnShelfMessage(for duplicates: [ShelfItem.Draft]) -> String? {
         switch duplicates.count {
         case 0: return nil

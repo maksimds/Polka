@@ -19,6 +19,9 @@ final class NotchPanelController {
     private let model: NotchViewModel
     /// The header's coffee cup: `caffeinate -d` on or off.
     private let caffeinator: Caffeinator
+    /// Clean's Tidy Up and Explorer (FR-29), whose questions keep the panel open.
+    private let tidyUp: TidyUp
+    private let explorer: Explorer
     private let dragMonitor = GlobalDragMonitor()
     private let dragSource: ShelfDragSource
     /// Cmd-V and Cmd-C over the open shelf, on only while the pointer is over it.
@@ -100,9 +103,13 @@ final class NotchPanelController {
          fileChooser: FileChooser,
          nearby: NearbyService? = nil,
          caffeinator: Caffeinator,
+         tidyUp: TidyUp,
+         explorer: Explorer,
          openSettings: @escaping @MainActor () -> Void) {
         self.store = store
         self.caffeinator = caffeinator
+        self.tidyUp = tidyUp
+        self.explorer = explorer
         self.images = images
         self.quickLook = quickLook
         self.share = share
@@ -122,6 +129,9 @@ final class NotchPanelController {
         let hostingView = NSHostingView(rootView: NotchView(model: model,
                                                             store: store,
                                                             caffeinator: caffeinator,
+                                                            tidyUp: tidyUp,
+                                                            explorer: explorer,
+                                                            explorerActions: explorerActions,
                                                             images: images,
                                                             dragSource: dragSource,
                                                             openSettings: { [weak self] in
@@ -608,6 +618,31 @@ final class NotchPanelController {
         }
     }
 
+    // MARK: - Clean (FR-29)
+
+    /// Clean is asking something, or moving things to the Trash: the panel stays open
+    /// wherever the pointer goes, as under a menu.
+    private var isCleanHoldingOpen: Bool {
+        model.isCleanShown && (tidyUp.holdsPanelOpen || explorer.holdsPanelOpen)
+    }
+
+    /// What Explorer's rows do outside Explorer. Quick Look and Show in Finder collapse
+    /// the panel first, so it isn't covering what opens, as for tiles.
+    private var explorerActions: ExplorerActions {
+        ExplorerActions(quickLook: { [weak self] url in
+                            guard let self else { return }
+                            self.model.state = .collapsed
+                            self.quickLook.show([url])
+                        },
+                        showInFinder: { [weak self] url in
+                            self?.model.state = .collapsed
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        },
+                        addToShelf: { [weak self] url in
+                            self?.model.addToShelf(fileAt: url) ?? ""
+                        })
+    }
+
     // MARK: - Opening and inspecting items
 
     /// Each one but Copy and Share collapses the panel first, so it isn't covering what
@@ -735,12 +770,14 @@ final class NotchPanelController {
                 cancelHover()
             }
         case .expanded:
-            if model.renamingItemID != nil || isMenuOpen || share.isSharing || isSettingsOpen {
+            if model.renamingItemID != nil || isMenuOpen || share.isSharing || isSettingsOpen
+                || isCleanHoldingOpen {
                 // The shelf stays open while you type a name, wherever the pointer
                 // goes, as the link field does. Return, Esc or a click ends it.
                 // Likewise while a menu is open: choosing or dismissing it ends that,
                 // and the next move away collapses the shelf as usual. And while the
                 // share popover, or the service picked from it, is up, or Settings.
+                // And while Clean asks something or is moving things to the Trash.
                 cancelDelayedCollapse()
             } else if isPointerNearPanel(geometry) {
                 cancelDelayedCollapse()
@@ -856,6 +893,7 @@ final class NotchPanelController {
         delayedCollapseTask = nil
         guard let geometry, model.state == .expanded, model.renamingItemID == nil,
               !isMenuOpen, !share.isSharing, !isSettingsOpen,
+              !isCleanHoldingOpen,
               !isPointerNearPanel(geometry) else { return }
         if model.isDustRising {
             collapseWhenDustSettles()
@@ -1145,6 +1183,7 @@ final class NotchPanelController {
         (model.state == .collapsed || model.state == .expanded)
             && model.renamingItemID == nil && model.tileMove == nil
             && !isMenuOpen && !dragMonitor.isDragging && !share.isSharing
+            && !isCleanHoldingOpen
     }
 
     /// After whatever just ended has settled.

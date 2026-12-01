@@ -7,6 +7,10 @@ struct NotchView: View {
     @ObservedObject var store: ShelfStore
     /// The coffee cup left of the notch: caffeinate on or off (FR-28).
     @ObservedObject var caffeinator: Caffeinator
+    /// Clean's Tidy Up and Explorer (FR-29). Watched by their own pages, not here.
+    let tidyUp: TidyUp
+    let explorer: Explorer
+    let explorerActions: ExplorerActions
     let images: ShelfItemImages
     let dragSource: ShelfDragSource
     let openSettings: @MainActor () -> Void
@@ -203,7 +207,12 @@ struct NotchView: View {
                 .accessibilityHidden(isCleanShown)
             if let tab = model.cleanTab {
                 CleanView(tab: tab,
+                          tidyUp: tidyUp,
+                          explorer: explorer,
+                          explorerActions: explorerActions,
                           headerHeight: model.notchSize.height,
+                          sideInset: Self.sideInset
+                              + ShelfGridLayout(width: model.expandedSize.width - Self.sideInset * 2).pictureInset,
                           onChoose: { model.chooseCleanTab($0) })
                     .overlay(alignment: .top) { cleanHeader }
                     .transition(placeTransition)
