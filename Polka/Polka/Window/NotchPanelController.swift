@@ -22,6 +22,7 @@ final class NotchPanelController {
     /// Clean's Tidy Up and Explorer (FR-29), whose questions keep the panel open.
     private let tidyUp: TidyUp
     private let explorer: Explorer
+    private let uninstaller: Uninstaller
     private let dragMonitor = GlobalDragMonitor()
     private let dragSource: ShelfDragSource
     /// Cmd-V and Cmd-C over the open shelf, on only while the pointer is over it.
@@ -105,11 +106,13 @@ final class NotchPanelController {
          caffeinator: Caffeinator,
          tidyUp: TidyUp,
          explorer: Explorer,
+         uninstaller: Uninstaller,
          openSettings: @escaping @MainActor () -> Void) {
         self.store = store
         self.caffeinator = caffeinator
         self.tidyUp = tidyUp
         self.explorer = explorer
+        self.uninstaller = uninstaller
         self.images = images
         self.quickLook = quickLook
         self.share = share
@@ -132,6 +135,7 @@ final class NotchPanelController {
                                                             tidyUp: tidyUp,
                                                             explorer: explorer,
                                                             explorerActions: explorerActions,
+                                                            uninstaller: uninstaller,
                                                             images: images,
                                                             dragSource: dragSource,
                                                             openSettings: { [weak self] in
@@ -623,7 +627,7 @@ final class NotchPanelController {
     /// Clean is asking something, or moving things to the Trash: the panel stays open
     /// wherever the pointer goes, as under a menu.
     private var isCleanHoldingOpen: Bool {
-        model.isCleanShown && (tidyUp.holdsPanelOpen || explorer.holdsPanelOpen)
+        model.isCleanShown && (tidyUp.holdsPanelOpen || explorer.holdsPanelOpen || uninstaller.holdsPanelOpen)
     }
 
     /// What Explorer's rows do outside Explorer. Quick Look and Show in Finder collapse

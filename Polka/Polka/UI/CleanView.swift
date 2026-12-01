@@ -11,11 +11,14 @@ enum CleanTab: Int, CaseIterable {
     case tidyUp
     /// What takes up space, folder by folder, biggest first.
     case explorer
+    /// Your apps, each deleted for good with the files it left in a Library.
+    case uninstaller
 
     var title: String {
         switch self {
         case .tidyUp: return "Tidy Up"
         case .explorer: return "Explorer"
+        case .uninstaller: return "Uninstaller"
         }
     }
 
@@ -24,6 +27,7 @@ enum CleanTab: Int, CaseIterable {
         switch self {
         case .tidyUp: return "sparkles"
         case .explorer: return "internaldrive"
+        case .uninstaller: return "xmark.app"
         }
     }
 }
@@ -35,6 +39,7 @@ struct CleanView: View {
     let tidyUp: TidyUp
     let explorer: Explorer
     let explorerActions: ExplorerActions
+    let uninstaller: Uninstaller
     let headerHeight: CGFloat
     /// From the panel's sides to the page's edges: where the shelf's first and last
     /// pictures start and end, so the lists line up with "Polka" and the arrow above
@@ -81,6 +86,8 @@ struct CleanView: View {
             TidyUpView(tidyUp: tidyUp)
         case .explorer:
             ExplorerView(explorer: explorer, actions: explorerActions)
+        case .uninstaller:
+            UninstallerView(uninstaller: uninstaller, actions: explorerActions)
         }
     }
 }
@@ -147,7 +154,7 @@ struct CleanQuestionCard: View {
 /// The bar at the top of Clean, after Settings' tab bar but drawn for the dark
 /// panel: a faint rounded groove split into equal parts, each its symbol left of its
 /// name, and the chosen one on a segment of glass that slides over when another is
-/// picked. Narrower than the panel and centered, since it only holds two.
+/// picked. Narrower than the panel and centered, since it only holds three.
 struct CleanTabBar: View {
     let selection: CleanTab
     let onChoose: @MainActor (CleanTab) -> Void
@@ -156,7 +163,8 @@ struct CleanTabBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let height: CGFloat = 26
-    static let width: CGFloat = 240
+    /// Wide enough for three parts' names beside their symbols.
+    static let width: CGFloat = 340
     /// Between the groove's edge and the chosen part's segment.
     static let inset: CGFloat = 2
     static let cornerRadius: CGFloat = 8

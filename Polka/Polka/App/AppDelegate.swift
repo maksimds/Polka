@@ -32,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let tidyUp = TidyUp()
     /// Clean's Explorer, kept here so what it has measured outlives the panel closing.
     private let explorer = Explorer()
+    /// Clean's Uninstaller, kept here so its last scan outlives the panel closing.
+    private let uninstaller = Uninstaller()
 
     /// Settings opens on the built-in screen, below the shelf, which opens with it and
     /// stays open until Settings closes, so changes to its look show as they're made.
@@ -107,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                               caffeinator: caffeinator,
                                               tidyUp: tidyUp,
                                               explorer: explorer,
+                                              uninstaller: uninstaller,
                                               openSettings: { [weak self] in self?.showSettings() })
         controller.start()
         notchController = controller

@@ -11,6 +11,8 @@ struct NotchView: View {
     let tidyUp: TidyUp
     let explorer: Explorer
     let explorerActions: ExplorerActions
+    /// Clean's Uninstaller, watched by its own page.
+    let uninstaller: Uninstaller
     let images: ShelfItemImages
     let dragSource: ShelfDragSource
     let openSettings: @MainActor () -> Void
@@ -210,6 +212,7 @@ struct NotchView: View {
                           tidyUp: tidyUp,
                           explorer: explorer,
                           explorerActions: explorerActions,
+                          uninstaller: uninstaller,
                           headerHeight: model.notchSize.height,
                           sideInset: Self.sideInset
                               + ShelfGridLayout(width: model.expandedSize.width - Self.sideInset * 2).pictureInset,
