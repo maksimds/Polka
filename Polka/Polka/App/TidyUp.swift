@@ -180,9 +180,12 @@ final class TidyUp: ObservableObject {
         // Looked at again now, since an app may have opened since the scan: anything
         // that belongs to it now is left alone.
         let fresh = TidyUpScan(home: home, runningApps: runningApps())
+        let home = self.home
         let items = checkedFindings.flatMap { finding in
             finding.items.filter { fresh.isItem($0.lastPathComponent, of: finding.category) }
         }
+        // Clean's protected locations, whatever a kind's folders hold.
+        .filter { !CleanProtection.verdict(for: $0, home: home, isUbiquitous: { _ in false }).isProtected }
         guard !items.isEmpty else { return }
         isWorking = true
         outcome = nil

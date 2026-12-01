@@ -134,6 +134,12 @@ struct ExplorerTests {
         #expect(explorer.canMoveToTrash(home.url.appendingPathComponent("Documents/Old")))
         #expect(explorer.canMoveToTrash(home.url.appendingPathComponent("old.dmg")))
         #expect(!explorer.canMoveToTrash(URL(fileURLWithPath: "/Applications/Safari.app")))
+        // Clean's protected locations, deeper in.
+        #expect(!explorer.canMoveToTrash(home.url.appendingPathComponent("Library/Keychains")))
+        #expect(!explorer.canMoveToTrash(home.url.appendingPathComponent("Library/Caches")))
+        #expect(explorer.canMoveToTrash(home.url.appendingPathComponent("Library/Caches/com.example.App")))
+        explorer.askToMoveToTrash(home.url.appendingPathComponent("Library/Keychains"))
+        #expect(explorer.question == nil)
     }
 
     @Test func movingToTheTrashAsksFirstAndTakesItsRoomOff() async throws {
