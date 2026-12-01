@@ -346,6 +346,8 @@ struct AppUninstallScan: Sendable {
                 }
             }
         }
+        // Clean's protected locations stay, whatever matches their names.
+        found.removeAll { CleanProtection.verdict(for: $0.url, home: home, isUbiquitous: { _ in false }).isProtected }
         for kind in AppLeftoverKind.inMacLibrary {
             let folder = macLibrary.appendingPathComponent(kind.folder, isDirectory: true)
             for name in index.mac[kind] ?? []

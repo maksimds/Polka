@@ -138,7 +138,7 @@ struct ExplorerView: View {
                     ForEach(rows) { row in
                         ExplorerRow(row: row,
                                     share: Double(row.bytes ?? 0) / Double(biggest),
-                                    canMoveToTrash: explorer.canMoveToTrash(row.entry.url),
+                                    protection: explorer.protection(row.entry.url),
                                     explorer: explorer,
                                     actions: actions)
                     }
@@ -162,8 +162,14 @@ struct ExplorerView: View {
     private var questionCard: some View {
         if case .moveToTrash(let url, let bytes) = explorer.question {
             let size = bytes.map { "It takes \(TidyUp.size($0)). " } ?? ""
+            let synced: String = {
+                if case .synced(let service) = explorer.protection(url) {
+                    return "It's in \(service), so it's removed from your other devices too. "
+                }
+                return ""
+            }()
             CleanQuestionCard(title: "Move \u{201C}\(url.lastPathComponent)\u{201D} to the Trash?",
-                              detail: "\(size)You can put it back from the Trash until you empty it.",
+                              detail: "\(size)\(synced)You can put it back from the Trash until you empty it.",
                               confirm: "Move to Trash",
                               tint: SortMenuButton.activeColor,
                               onCancel: { explorer.cancelQuestion() },
@@ -178,7 +184,7 @@ private struct ExplorerRow: View {
     let row: Explorer.Row
     /// Its room against the biggest row's, 0 to 1.
     let share: Double
-    let canMoveToTrash: Bool
+    let protection: CleanProtection.Verdict
     let explorer: Explorer
     let actions: ExplorerActions
 
@@ -264,6 +270,10 @@ private struct ExplorerRow: View {
         Button("Add to Shelf") { explorer.report(actions.addToShelf(row.entry.url)) }
         Divider()
         Button("Move to Trash") { explorer.askToMoveToTrash(row.entry.url) }
-            .disabled(!canMoveToTrash)
+            .disabled(protection.isProtected)
+        // Why it can't go, as a line under the greyed-out item.
+        if case .protected(let reason) = protection {
+            Text("Polka keeps this: \(reason.prefix(1).lowercased() + reason.dropFirst())")
+        }
     }
 }

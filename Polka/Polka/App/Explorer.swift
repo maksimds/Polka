@@ -6,8 +6,9 @@ import Combine
 /// open folder's first, and kept for the session, so going back or further in is
 /// instant. Owned by the app delegate, so what's measured outlives the panel closing.
 ///
-/// What it removes goes to the Trash, after a question in the panel. Your home
-/// folder's own folders, such as Documents and Library, can't be.
+/// What it removes goes to the Trash, after a question in the panel. Clean's
+/// protected locations (`CleanProtection`), such as your passwords, mail and Library
+/// itself, can't be.
 @MainActor
 final class Explorer: ObservableObject {
     /// A row: something in the open folder, with its room once known.
@@ -41,6 +42,7 @@ final class Explorer: ObservableObject {
     let home: URL
     private let hasFullDiskAccess: () -> Bool
     private let moveToTrash: @Sendable (URL) throws -> Void
+    private let isUbiquitous: (URL) -> Bool
     /// Folders waiting to be measured, the next first.
     private var waiting: [URL] = []
     private var running: Set<String> = []
@@ -49,10 +51,12 @@ final class Explorer: ObservableObject {
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
          hasFullDiskAccess: @escaping () -> Bool = Explorer.liveHasFullDiskAccess,
-         moveToTrash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
+         moveToTrash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
+         isUbiquitous: @escaping (URL) -> Bool = CleanProtection.liveIsUbiquitous) {
         self.home = home
         self.hasFullDiskAccess = hasFullDiskAccess
         self.moveToTrash = moveToTrash
+        self.isUbiquitous = isUbiquitous
         trail = [home]
     }
 
@@ -203,17 +207,20 @@ final class Explorer: ObservableObject {
 
     // MARK: - Moving to the Trash
 
-    /// Your home folder's own folders stay, whatever you pick.
-    static let keptFolders: Set<String> = ["Library", "Desktop", "Documents", "Downloads", "Pictures",
-                                           "Movies", "Music", "Public", "Applications", "Sites"]
-
-    /// Paths as written, not standardized: Explorer's are all built from `home`, and
-    /// standardizing rewrites some only when they exist (/private/var to /var).
-    func canMoveToTrash(_ url: URL) -> Bool {
+    /// Whether Clean's protected locations (`CleanProtection`) let `url` go, why
+    /// not, or which cloud it's synced to. Only what's in your home folder can go.
+    func protection(_ url: URL) -> CleanProtection.Verdict {
+        // Paths as written, not standardized: Explorer's are all built from `home`,
+        // and standardizing rewrites some only when they exist (/private/var to /var).
         let path = url.path
-        let homePath = home.path
-        guard path != homePath, Self.isInside(path, homePath), !path.contains("/../") else { return false }
-        return !(url.deletingLastPathComponent().path == homePath && Self.keptFolders.contains(url.lastPathComponent))
+        guard Self.isInside(path, home.path), !path.contains("/../") else {
+            return .protected(reason: "Outside your home folder")
+        }
+        return CleanProtection.verdict(for: url, home: home, isUbiquitous: isUbiquitous)
+    }
+
+    func canMoveToTrash(_ url: URL) -> Bool {
+        !protection(url).isProtected
     }
 
     func askToMoveToTrash(_ url: URL) {
