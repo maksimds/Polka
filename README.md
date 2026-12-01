@@ -1,6 +1,6 @@
 # Polka
 
-Polka turns the notch at the top of your MacBook screen into a little shelf. Put files, folders, links, pictures and text on it, sort them into folders, then grab them again whenever you need them. You can even send them to a Mac nearby. Just move your pointer to the notch and the shelf opens.
+Polka turns the notch at the top of your MacBook screen into a little shelf. Put files, folders, links, pictures and text on it, sort them into folders, then grab them again whenever you need them. You can even send them to a Mac nearby, and clear out what's filling up your Mac. Just move your pointer to the notch and the shelf opens.
 
 https://github.com/user-attachments/assets/358d77d9-b721-4286-b20f-651b5e555607
 
@@ -44,7 +44,7 @@ Drag an item from the shelf into any app, folder or email. It stays on the shelf
 To copy instead, right-click an item and choose **Copy**, or select items and press **Command-C (⌘C)** while your pointer is over the shelf. Then paste wherever you like: Finder gets a copy of the file, and an email gets it attached.
 
 ### Open and preview
-Double-click an item to open it. To peek without opening it, right-click and choose **Quick Look**. **Get Info** shows the same info window as Finder.
+Double-click an item to open it. A folder opens right on the shelf (see Folders from your Mac below). To peek without opening it, right-click and choose **Quick Look**. **Get Info** shows the same info window as Finder.
 
 ### Share
 Right-click an item and choose **Share** to send it with AirDrop, Mail, Messages, Notes and more, just like sharing from Finder. Links are shared as their web address, and text as text.
@@ -63,6 +63,13 @@ To put items in a folder, drag them onto it, or right-click and choose **Move To
 When you drag something from another app up to the notch, your folders show up under the drop area, so you can drop it straight into one.
 
 Each folder has its own sort order and its own pinned items. Folders only live on Polka's shelf: nothing is created or moved in Finder, and your files stay where they are. A folder can't be dragged out of Polka, but you can right-click it and choose **Compress** to get everything in it as one .zip file, added to the shelf next to the folder.
+
+### Folders from your Mac
+Double-click a folder you added from Finder to look inside it right on the shelf. Double-click a folder inside it to go deeper, click **…** at the top to go up a level, or click **Polka** to go back. Right-click it and choose **Open in Finder** to see it in Finder instead.
+
+Anything you drop or paste while it's open is copied into that folder on your Mac. Right-click an item inside and choose **Add to Shelf** to put it on the shelf itself. Polka never deletes anything in these folders.
+
+Right-click a folder from your Mac and choose **Compress** to make a .zip of it. The zip is saved next to the folder and added to the shelf.
 
 ### Pin
 Right-click an item and choose **Pin** to keep it in the top row, marked with a small red pin. Pinned items stay at the top however the shelf is sorted. You can pin up to five on the shelf, and five in each folder. To let one go, right-click it and choose **Unpin**.
@@ -110,8 +117,17 @@ If **Reduce transparency** is on in your Mac's Accessibility settings, the shelf
 ### Keep your display awake
 Click the coffee cup just left of the notch on the open shelf. It turns brown with a puff of steam, and your Mac's display stays awake until you click it again, the same as running `caffeinate -d` in Terminal. Quitting Polka lets the display sleep again, and the cup is off each time Polka starts. It's on the shelf itself, not inside a folder.
 
+### Clean up your Mac
+Click the broom just left of the coffee cup on the open shelf. It sweeps, and the shelf turns into **Clean**. To go back, click **Polka** at the top left or the arrow at the top right.
+
+**Tidy Up** finds things in your Library you don't need: app caches, logs, crash reports, Xcode's build files and copies of Mail attachments you opened. Check what you want to clear and click **Move to Trash**. Polka leaves alone what macOS and your open apps are using, and iPhone and iPad backups stay unchecked unless you check them, since they can't be made again. Click **Empty Trash** to delete what's in the Trash for good. The first time, your Mac asks if Polka can control Finder, which empties the Trash for it. Click **Allow**.
+
+**Explorer** shows what takes up room in your home folder, biggest first. Click a folder to look inside, and click a name in the path above the list to go back. Double-click a file to preview it, or right-click anything for **Quick Look**, **Show in Finder**, **Add to Shelf** or **Move to Trash**. Your main folders, like Documents and Downloads, can't be moved to the Trash.
+
+Polka always asks before it moves anything to the Trash or empties it, and anything you move can be put back from the Trash until you empty it. Some places, like Mail's attachments and other apps' data, need **Full Disk Access**. Click **Allow…** and turn on Polka in System Settings. Polka never asks for your administrator password.
+
 ### Settings
-Click the tray icon in the menu bar and choose **Settings**, or click the gear at the top right of the shelf. The **General** tab is where you change how the shelf looks, how quickly it opens, how close to the notch your pointer needs to be, and where screenshots go. The **Nearby Sharing** tab is for sending to other Macs.
+Click the tray icon in the menu bar and choose **Settings**, or click the gear at the top right of the shelf. The **General** tab is where you change how the shelf looks, how quickly it opens, how close to the notch your pointer needs to be, where new files are saved and where screenshots go. The **Nearby Sharing** tab is for sending to other Macs.
 
 ### Start Polka automatically
 Click the tray icon in the menu bar and choose **Open at Login**, or turn it on in Settings. Polka will then start every time you log in to your Mac.
