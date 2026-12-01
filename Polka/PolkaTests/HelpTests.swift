@@ -31,6 +31,9 @@ struct HelpTests {
         #expect(HelpTopic.search("PDF").map(\.id).contains("files"))
         // Bold Markdown doesn't get in the way.
         #expect(HelpTopic.search("rename label").map(\.id).contains("rename"))
+        #expect(HelpTopic.search("empty trash").map(\.id).first == "clean")
+        #expect(HelpTopic.search("uninstall").map(\.id).contains("clean"))
+        #expect(HelpTopic.search("full disk access").map(\.id).contains("trouble"))
         #expect(HelpTopic.search("zzz no such thing").isEmpty)
     }
 

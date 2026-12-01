@@ -19,6 +19,7 @@ enum Log {
     static let drop = Logger(subsystem: subsystem, category: "drop")
     static let storage = Logger(subsystem: subsystem, category: "storage")
     static let nearby = Logger(subsystem: subsystem, category: "nearby")
+    static let clean = Logger(subsystem: subsystem, category: "clean")
 }
 
 extension Error {
