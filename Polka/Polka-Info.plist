@@ -8,6 +8,8 @@
 <dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Polka looks for other Macs with Polka nearby, so you can send them items from your shelf.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Polka asks Finder to empty the Trash when you choose Empty Trash in Clean.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_polka._tcp</string>

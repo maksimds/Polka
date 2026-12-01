@@ -9,11 +9,13 @@ struct ShelfShortcutsTests {
                         isRenaming: Bool = false,
                         isMenuOpen: Bool = false,
                         isSharing: Bool = false,
+                        isCleanShown: Bool = false,
                         isPointerOverPanel: Bool = true) -> Bool {
         ShelfShortcuts.isWanted(state: state,
                                isRenaming: isRenaming,
                                isMenuOpen: isMenuOpen,
                                isSharing: isSharing,
+                               isCleanShown: isCleanShown,
                                isPointerOverPanel: isPointerOverPanel)
     }
 
@@ -42,5 +44,10 @@ struct ShelfShortcutsTests {
     @Test func itIsOffWhileAMenuOrShareIsUp() {
         #expect(!wanted(isMenuOpen: true))
         #expect(!wanted(isSharing: true))
+    }
+
+    /// Clean (FR-29) shows no tiles to paste among or copy.
+    @Test func itIsOffWhileCleanShows() {
+        #expect(!wanted(isCleanShown: true))
     }
 }

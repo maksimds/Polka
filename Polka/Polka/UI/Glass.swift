@@ -150,6 +150,10 @@ struct GlassHeaderGlyph<Glyph: View>: View {
     /// up with the bottom of the "a" in "Polka" (`Glass.headerSymbolLift` for the
     /// symbols). The frame, and so the click area, stays put.
     var lift: CGFloat = 0
+    /// How strong the halo is against the others'. A thin glyph, such as the broom,
+    /// has little to spread a halo from, so it takes more to glow as visibly as the
+    /// solid gear does.
+    var haloStrength: Double = 1
     @ViewBuilder let glyph: Glyph
 
     /// How far the halo spreads, and how strong it and the brighter body are at full
@@ -165,7 +169,7 @@ struct GlassHeaderGlyph<Glyph: View>: View {
                 glyph
                     .foregroundStyle(tint ?? .white)
                     .blur(radius: Self.haloRadius)
-                    .opacity(Self.haloOpacity * glow)
+                    .opacity(Self.haloOpacity * haloStrength * glow)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }

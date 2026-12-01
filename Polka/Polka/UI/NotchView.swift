@@ -7,6 +7,10 @@ struct NotchView: View {
     @ObservedObject var store: ShelfStore
     /// The coffee cup left of the notch: caffeinate on or off (FR-28).
     @ObservedObject var caffeinator: Caffeinator
+    /// Clean's Tidy Up and Explorer (FR-29). Watched by their own pages, not here.
+    let tidyUp: TidyUp
+    let explorer: Explorer
+    let explorerActions: ExplorerActions
     let images: ShelfItemImages
     let dragSource: ShelfDragSource
     let openSettings: @MainActor () -> Void
@@ -40,6 +44,12 @@ struct NotchView: View {
     @State private var isBackHovered = false
     /// "…" in the header, the way up a level from a folder opened in a folder.
     @State private var isUpHovered = false
+    /// Each press of the broom sweeps it once.
+    @State private var broomPresses = 0
+    @State private var isBroomHovered = false
+    /// The arrow in Clean's header, and "Polka" there, both back to the shelf.
+    @State private var isCleanReturnHovered = false
+    @State private var isCleanBackHovered = false
 
     /// How much the closed notch swells just before it opens.
     private static let hoverGrowth = CGSize(width: 14, height: 4)
@@ -57,6 +67,10 @@ struct NotchView: View {
     private var isTargeted: Bool { model.isDropTargeted }
     /// The shelf is showing and can be used.
     private var isOpen: Bool { model.state == .expanded }
+    /// The open shelf has turned into Clean (FR-29).
+    private var isCleanShown: Bool { model.isCleanShown }
+    /// The shelf's own page, tiles and header, is showing and can be used.
+    private var isShelfShown: Bool { isOpen && !isCleanShown }
 
     // MARK: - Shape
 
@@ -143,10 +157,8 @@ struct NotchView: View {
     /// started from is still there when the drag ends.
     private var content: some View {
         ZStack(alignment: .top) {
-            expandedContent
+            openPages
                 .frame(width: model.expandedSize.width, height: model.expandedSize.height)
-                .overlay(alignment: .top) { header }
-                .overlay(alignment: .top) { caffeinateButton }
                 // Grows out of the notch together with the shape...
                 .scaleEffect(isOpen || reduceMotion ? 1 : 0.92, anchor: .top)
                 // ...fading in just behind it, and out quickly before it shrinks.
@@ -178,6 +190,89 @@ struct NotchView: View {
                     .transition(dropZoneTransition)
             }
         }
+    }
+
+    /// The pages of the open panel: the shelf, built once and kept, and Clean (FR-29)
+    /// over it while the broom has turned the shelf into it. Like opening a folder,
+    /// one fades in with a slight growth as the other fades out.
+    private var openPages: some View {
+        ZStack(alignment: .top) {
+            expandedContent
+                .overlay(alignment: .top) { header }
+                .overlay(alignment: .top) { leftOfNotchButtons }
+                .opacity(isCleanShown ? 0 : 1)
+                .scaleEffect(isCleanShown && !reduceMotion ? 0.97 : 1)
+                // Its tiles, menus and shortcuts take nothing while Clean shows.
+                .allowsHitTesting(!isCleanShown)
+                .accessibilityHidden(isCleanShown)
+            if let tab = model.cleanTab {
+                CleanView(tab: tab,
+                          tidyUp: tidyUp,
+                          explorer: explorer,
+                          explorerActions: explorerActions,
+                          headerHeight: model.notchSize.height,
+                          sideInset: Self.sideInset
+                              + ShelfGridLayout(width: model.expandedSize.width - Self.sideInset * 2).pictureInset,
+                          onChoose: { model.chooseCleanTab($0) })
+                    .overlay(alignment: .top) { cleanHeader }
+                    .transition(placeTransition)
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeOut(duration: 0.2), value: isCleanShown)
+    }
+
+    /// Clean's header, on the shelf header's grid so its ends sit where the shelf's
+    /// do: "Polka / Clean" where "Polka" was, with "Polka" the way back as in a folder,
+    /// and a glass return arrow where the gear was, back too.
+    private var cleanHeader: some View {
+        LazyVGrid(columns: ShelfGridView.columns, spacing: 0) {
+            HStack(spacing: 5) {
+                Button {
+                    model.closeClean()
+                } label: {
+                    GlassHeaderGlyph(height: model.notchSize.height,
+                                     isGlowing: isCleanBackHovered && isOpen,
+                                     gloss: GlassTitle.gloss) {
+                        Text("Polka")
+                            .font(GlassTitle.font)
+                    }
+                    .fixedSize()
+                    .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to the Shelf")
+                .overlay {
+                    HeaderHoverArea(isActive: isOpen && isCleanShown) { isCleanBackHovered = $0 }
+                }
+                pathSlash
+                GlassTitle(text: "Clean")
+                    .allowsHitTesting(false)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(width: nameWidth, height: model.notchSize.height, alignment: .leading)
+            .frame(width: ShelfItemTile.imageSide, alignment: .leading)
+            ForEach(0..<3, id: \.self) { _ in
+                Color.clear
+            }
+            Button {
+                model.closeClean()
+            } label: {
+                ReturnArrowSymbol(height: model.notchSize.height,
+                                  isGlowing: isCleanReturnHovered && isOpen)
+                    .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to the Shelf")
+            .overlay {
+                HeaderHoverArea(isActive: isOpen && isCleanShown) { isCleanReturnHovered = $0 }
+                    .padding(-Glass.headerClickMargin)
+            }
+            .fixedSize()
+            .frame(width: ShelfItemTile.imageSide, alignment: .trailing)
+        }
+        .frame(height: model.notchSize.height)
+        .offset(y: Self.headerDrop)
+        .padding(.horizontal, Self.sideInset)
     }
 
     /// The drop zone, the link field and an offer are light enough to build when
@@ -282,7 +377,7 @@ struct NotchView: View {
                 ShelfGridView(items: model.displayedItems,
                               isDiskFolder: model.diskPlace != nil,
                               groups: model.displayedGroups,
-                              isActive: isOpen,
+                              isActive: isShelfShown,
                               missingItemIDs: store.missingItemIDs,
                               convertingItemIDs: store.convertingItemIDs,
                               sendingLabels: model.sendingLabels,
@@ -342,7 +437,7 @@ struct NotchView: View {
             // Glass symbols, 16 pt apart, so their 8 pt click margins meet without overlapping.
             HStack(spacing: Glass.headerSymbolSpacing) {
                 AddMenuButton(height: model.notchSize.height,
-                              isActive: model.state == .expanded,
+                              isActive: isShelfShown,
                               onAddLink: addLink,
                               onAddFiles: addFiles,
                               onAddFolder: addFolderAction,
@@ -350,7 +445,7 @@ struct NotchView: View {
                               onPaste: paste)
                 SortMenuButton(sort: model.shownSort,
                                height: model.notchSize.height,
-                               isActive: model.state == .expanded) { model.chooseSort($0) }
+                               isActive: isShelfShown) { model.chooseSort($0) }
                 settingsButton
             }
             .fixedSize()
@@ -495,43 +590,30 @@ struct NotchView: View {
         } label: {
             GearSymbol(presses: gearPresses,
                        height: model.notchSize.height,
-                       isGlowing: isGearHovered && model.state == .expanded)
+                       isGlowing: isGearHovered && isShelfShown)
                 .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Settings")
         .overlay {
-            HeaderHoverArea(isActive: model.state == .expanded) { isGearHovered = $0 }
+            HeaderHoverArea(isActive: isShelfShown) { isGearHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
     }
 
-    /// The coffee cup left of the notch (FR-28): starts `caffeinate -d`, turning brown
-    /// with a puff of steam, and stops it on the next click. Its right edge is as far
-    /// from the notch as the header's symbols are from each other.
+    /// The buttons left of the notch: the broom (FR-29), then the coffee cup (FR-28).
+    /// The cup's right edge is as far from the notch as the header's symbols are from
+    /// each other, and the broom as far again from the cup.
     ///
-    /// Only on the shelf itself: inside a folder the path needs the room. It's hidden
-    /// with opacity rather than left out, so the button isn't rebuilt each time.
-    private var caffeinateButton: some View {
+    /// Only on the shelf itself: inside a folder the path needs the room. They're
+    /// hidden with opacity rather than left out, so the buttons aren't rebuilt each time.
+    private var leftOfNotchButtons: some View {
         let isShown = model.placeTitles.count == 1
         let roomLeftOfNotch = (model.expandedSize.width - model.notchSize.width) / 2 - Glass.headerSymbolSpacing
         return HStack(spacing: 0) {
-            Button {
-                if !caffeinator.isOn { cupPuffs += 1 }
-                caffeinator.toggle()
-            } label: {
-                CoffeeCupSymbol(isOn: caffeinator.isOn,
-                                puffs: cupPuffs,
-                                height: model.notchSize.height,
-                                isGlowing: isCupHovered && isOpen)
-                    .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Keep Display Awake")
-            .accessibilityValue(caffeinator.isOn ? "On" : "Off")
-            .overlay {
-                HeaderHoverArea(isActive: isOpen && isShown) { isCupHovered = $0 }
-                    .padding(-Glass.headerClickMargin)
+            HStack(spacing: Glass.headerSymbolSpacing) {
+                cleanButton(isShown: isShown)
+                caffeinateButton(isShown: isShown)
             }
             .fixedSize()
             .frame(width: max(roomLeftOfNotch, 0), alignment: .trailing)
@@ -543,6 +625,51 @@ struct NotchView: View {
         .allowsHitTesting(isShown)
         .accessibilityHidden(!isShown)
         .animation(.easeOut(duration: 0.15), value: isShown)
+    }
+
+    /// The broom: sweeps, and once its first stroke has kicked up the dust, the shelf
+    /// turns into Clean (FR-29). With Reduce Motion it glows and Clean opens at once.
+    private func cleanButton(isShown: Bool) -> some View {
+        Button {
+            broomPresses += 1
+            let delay = reduceMotion ? 0 : BroomSymbol.openDelay
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [model] in
+                model.openClean()
+            }
+        } label: {
+            BroomSymbol(presses: broomPresses,
+                        height: model.notchSize.height,
+                        isGlowing: isBroomHovered && isShelfShown)
+                .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clean")
+        .overlay {
+            HeaderHoverArea(isActive: isShelfShown && isShown) { isBroomHovered = $0 }
+                .padding(-Glass.headerClickMargin)
+        }
+    }
+
+    /// The coffee cup (FR-28): starts `caffeinate -d`, turning brown with a puff of
+    /// steam, and stops it on the next click.
+    private func caffeinateButton(isShown: Bool) -> some View {
+        Button {
+            if !caffeinator.isOn { cupPuffs += 1 }
+            caffeinator.toggle()
+        } label: {
+            CoffeeCupSymbol(isOn: caffeinator.isOn,
+                            puffs: cupPuffs,
+                            height: model.notchSize.height,
+                            isGlowing: isCupHovered && isShelfShown)
+                .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Keep Display Awake")
+        .accessibilityValue(caffeinator.isOn ? "On" : "Off")
+        .overlay {
+            HeaderHoverArea(isActive: isShelfShown && isShown) { isCupHovered = $0 }
+                .padding(-Glass.headerClickMargin)
+        }
     }
 
     // MARK: - Drop zone

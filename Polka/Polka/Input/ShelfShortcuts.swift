@@ -50,13 +50,15 @@ final class ShelfShortcuts {
     /// it. Not while a name is being typed or the link field is up, where the panel has
     /// the keys and they act on the field's text. Not while a menu is open (the menu
     /// has the keys then) or Share is up. And not while a message keeps the shelf open
-    /// with the pointer away, since you're back in your other app by then.
+    /// with the pointer away, since you're back in your other app by then. And not
+    /// while the shelf has turned into Clean (FR-29), which shows no tiles.
     nonisolated static func isWanted(state: NotchState,
                                      isRenaming: Bool,
                                      isMenuOpen: Bool,
                                      isSharing: Bool,
+                                     isCleanShown: Bool = false,
                                      isPointerOverPanel: Bool) -> Bool {
-        state == .expanded && !isRenaming && !isMenuOpen && !isSharing && isPointerOverPanel
+        state == .expanded && !isRenaming && !isMenuOpen && !isSharing && !isCleanShown && isPointerOverPanel
     }
 
     private func register() {
