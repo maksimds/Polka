@@ -99,6 +99,8 @@ extension HelpTopic {
                 .paragraph("Click the broom just left of the coffee cup on the open shelf to find and clear what's filling up your Mac. See **Clean**."),
                 .heading("Start Polka automatically"),
                 .paragraph("Click the tray icon in the menu bar and choose **Open at Login**, or turn it on in Settings. Polka then starts every time you log in to your Mac."),
+                .heading("Updates"),
+                .paragraph("Polka checks for a new version every few hours. When there is one, **New update available** shows under the notch. Open the shelf and click the blue **Update** button at the top, where the broom and coffee cup usually are, to open the download page, then download and install it the same way as the first time. Click the **×** next to it to skip that version; Polka tells you again when the next one comes out."),
                 .heading("Quit"),
                 .paragraph("Click the tray icon in the menu bar and choose **Quit Polka**."),
             ]),

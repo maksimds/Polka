@@ -103,6 +103,11 @@ final class NotchViewModel: ObservableObject {
     /// True for the last moment of the hover delay, while the closed notch swells just
     /// before the panel opens.
     @Published var isAboutToOpen = false
+    /// "New update available" hangs under the closed notch (FR-30), until the shelf
+    /// is next opened. Set by the controller from `UpdateChecker`.
+    @Published var isUpdateSignShown = false
+    /// How far the closed shape reaches below the notch while the sign shows.
+    static let updateSignHeight: CGFloat = 20
     /// True while an acceptable drag hovers over the panel.
     @Published var isDropTargeted = false
     /// A message shown in the panel. It stays until the user closes it,
@@ -238,7 +243,10 @@ final class NotchViewModel: ObservableObject {
 
     var currentSize: CGSize {
         switch state {
-        case .collapsed, .draggingOut: return notchSize
+        case .collapsed:
+            guard isUpdateSignShown else { return notchSize }
+            return CGSize(width: notchSize.width, height: notchSize.height + Self.updateSignHeight)
+        case .draggingOut: return notchSize
         case .expanded, .dropReady, .offer: return expandedSize
         case .addingLink: return linkEntrySize
         }

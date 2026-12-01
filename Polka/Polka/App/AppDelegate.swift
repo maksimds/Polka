@@ -28,6 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var nearby = NearbyService()
     /// The header's coffee cup: keeps the display awake with `caffeinate -d` (FR-28).
     private let caffeinator = Caffeinator()
+    /// Looks for a newer Polka on GitHub every 3 hours (FR-30).
+    private let updates = UpdateChecker()
     /// Clean's Tidy Up (FR-29), kept here so its last scan outlives the panel closing.
     private let tidyUp = TidyUp()
     /// Clean's Explorer, kept here so what it has measured outlives the panel closing.
@@ -107,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                               fileChooser: fileChooser,
                                               nearby: nearby,
                                               caffeinator: caffeinator,
+                                              updates: updates,
                                               tidyUp: tidyUp,
                                               explorer: explorer,
                                               uninstaller: uninstaller,
@@ -129,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         nearby.start()
+        updates.start()
     }
 
     // MARK: - Quick Look control
