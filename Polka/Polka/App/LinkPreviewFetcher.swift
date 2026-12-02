@@ -42,6 +42,7 @@ final class LinkPreviewFetcher {
     /// They are tried again at the next launch rather than after every change.
     private var failed = Set<Lookup>()
     private var watcher: AnyCancellable?
+    private var iconWatcher: AnyCancellable?
 
     init(store: ShelfStore, previewsFolder: URL, fetch: @escaping Fetch = LinkPreviewFetcher.fetchFromWeb) {
         self.store = store
@@ -54,6 +55,9 @@ final class LinkPreviewFetcher {
         // the list it is given rather than `store.items`.
         watcher = store.$items.sink { [weak self] items in
             self?.fetchMissingPreviews(in: items)
+        }
+        // Removed links that Undo could still bring back keep their icons.
+        iconWatcher = store.itemsInUse.sink { [weak self] items in
             self?.removeUnusedIcons(keeping: items)
         }
     }

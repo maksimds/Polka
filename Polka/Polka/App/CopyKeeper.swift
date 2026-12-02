@@ -38,9 +38,17 @@ final class CopyKeeper {
     func start() {
         removeLeftovers()
         foldersInUse = folders(usedBy: store.items)
-        watcher = store.$items.sink { [weak self] items in
+        // Removed items that Undo could still bring back keep their copies.
+        watcher = store.itemsInUse.sink { [weak self] items in
             self?.removeCopiesNoLongerUsed(by: items)
         }
+    }
+
+    /// Polka is quitting: what Undo still held is let go now, so a removed
+    /// screenshot's copy goes to the Trash rather than being deleted as a leftover at
+    /// the next launch.
+    func letGoOfUndo() {
+        store.forgetRemoval()
     }
 
     // MARK: - Kept copies, from before Keep a Copy was removed

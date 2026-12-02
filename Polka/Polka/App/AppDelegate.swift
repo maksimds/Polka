@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// caffeinate would end by itself once Polka is gone (`-w`); this ends it at once.
     func applicationWillTerminate(_ notification: Notification) {
         caffeinator.stop()
+        copyKeeper?.letGoOfUndo()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

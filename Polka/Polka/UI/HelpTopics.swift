@@ -196,6 +196,7 @@ extension HelpTopic {
                 .paragraph("Type the new name and press **Return**, or press **Esc** to keep the old one. Text and Polka's own folders just have **Rename**."),
                 .heading("Remove"),
                 .paragraph("Point at an item and click the **×** on its corner, or right-click and choose **Remove**. This only takes it off the shelf. Your file stays where it is."),
+                .paragraph("Changed your mind? Click **Undo** at the bottom of the shelf within 5 seconds, and it comes back where it was."),
                 .heading("Where your files are"),
                 .paragraph("Polka remembers where your files are and follows them if you move or rename them. If you delete a file, its item shows **Unavailable**."),
             ]),

@@ -83,7 +83,7 @@ Right-click an item and choose **Rename**:
 Type the new name and press **Return**, or press **Esc** to keep the old one. Text and Polka's own folders just have **Rename**.
 
 ### Remove
-Point at an item and click the **×** on its corner, or right-click and choose **Remove**. This only takes it off the shelf. Your file stays where it is. Removing a folder puts the items inside it back on the shelf.
+Point at an item and click the **×** on its corner, or right-click and choose **Remove**. This only takes it off the shelf. Your file stays where it is. Removing a folder puts the items inside it back on the shelf. Changed your mind? Click **Undo** at the bottom of the shelf within 5 seconds.
 
 ### Where your files are
 Polka remembers where your files are and follows them if you move or rename them. If you delete a file, its item shows **Unavailable**.

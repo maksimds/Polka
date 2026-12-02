@@ -66,7 +66,6 @@ final class NotchViewModel: ObservableObject {
             if state != .expanded {
                 finishDissolving(dissolvingItemIDs)
                 dust.clear()
-                dustSettlesAt = nil
             }
             if state == .collapsed {
                 clearSelection()
@@ -162,6 +161,13 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var tileMoveInto: TileDrop.Into?
     /// Tiles just dropped, hidden while their pictures glide into place.
     @Published private(set) var landingItemIDs: Set<ShelfItem.ID> = []
+    /// "report.pdf deleted" with Undo, under the shelf for `undoSeconds` after a Remove.
+    /// It doesn't hold the shelf open: the shelf closes as usual, and opened again
+    /// before the time is up, it's still there.
+    @Published private(set) var undoOffer: UndoOffer?
+    private var undoTask: Task<Void, Never>?
+    /// How long Undo stays possible after a Remove.
+    static let undoSeconds: TimeInterval = 5
     /// Removed tiles taking their pictures for the dust, just before they leave the shelf.
     @Published private(set) var dissolvingItemIDs: Set<ShelfItem.ID> = []
     /// True while the tiles close the gap that dust left, which they do slowly.
@@ -172,13 +178,6 @@ final class NotchViewModel: ObservableObject {
     private var dissolvedItemIDs: Set<ShelfItem.ID> = []
     private var isFinishingDissolve = false
     private var gapTask: Task<Void, Never>?
-    /// When the last removed tile's dust will have risen and faded. The controller keeps
-    /// the shelf open until then, wherever the pointer is, since Remove in a right-click
-    /// menu is often chosen with the pointer below the shelf, and collapsing at once
-    /// cut the dust short. Not published: nothing is drawn from it.
-    private(set) var dustSettlesAt: ContinuousClock.Instant?
-    /// True while removed tiles are turning to dust on the open shelf.
-    var isDustRising: Bool { dustSettlesAt.map { ContinuousClock.now < $0 } ?? false }
     /// How long a removed tile may take to hand over its picture before it leaves anyway.
     private static let dissolveTimeout: Duration = .milliseconds(250)
     /// How long the grid's tiles take to close the gap, so the slow reflow covers it.
@@ -1473,18 +1472,15 @@ final class NotchViewModel: ObservableObject {
     /// without the dust's view, they leave at once and shrink away.
     func remove(_ ids: Set<ShelfItem.ID>) {
         let leaving = ids.filter { id in store.items.contains { $0.id == id } }
+        offerUndo(for: leaving)
         guard state == .expanded, dust.canScatter,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               !leaving.isEmpty else {
-            store.remove(ids: ids)
+            store.removeUndoably(ids: leaving)
             selection.subtract(ids)
             return
         }
         dissolvingItemIDs.formUnion(leaving)
-        // The tiles hand their pictures over within a frame or two, so the dust ends
-        // about this long from now. A later removal pushes it back.
-        let settles = ContinuousClock.now + .seconds(DustMetalView.duration)
-        dustSettlesAt = max(dustSettlesAt ?? settles, settles)
         // In case a tile never gets to take its picture, it leaves anyway.
         Task { [weak self] in
             try? await Task.sleep(for: Self.dissolveTimeout)
@@ -1518,7 +1514,11 @@ final class NotchViewModel: ObservableObject {
         dissolvingItemIDs.subtract(leaving)
         // Selected tiles stay selected until now, so their highlight turns to dust too.
         selection.subtract(leaving)
-        store.remove(ids: leaving)
+        // Tiles of one Remove that leave a moment apart can be undone together.
+        let joining = undoOffer.map { offer in
+            store.lastRemoval.map { !$0.ids.isDisjoint(with: offer.ids) } ?? false
+        } ?? false
+        store.removeUndoably(ids: leaving, joiningLast: joining)
         // Long enough for the grid to animate this change; another tile removed in the
         // meantime closes its gap the same way.
         gapTask?.cancel()
@@ -1527,6 +1527,42 @@ final class NotchViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.isClosingDustGap = false
         }
+    }
+
+    // MARK: - Undo
+
+    /// Shows "report.pdf deleted" (or "3 items deleted") with Undo for `undoSeconds`.
+    /// A Remove in the meantime takes its place, and the one before can't be undone.
+    private func offerUndo(for ids: Set<ShelfItem.ID>) {
+        let removed = store.items.filter { ids.contains($0.id) }
+        guard let first = removed.first else { return }
+        let name = removed.count == 1 ? first.displayName : "\(removed.count) items"
+        undoOffer = UndoOffer(message: "\(name) deleted",
+                              ids: ids,
+                              ends: Date().addingTimeInterval(Self.undoSeconds))
+        undoTask?.cancel()
+        undoTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.undoSeconds))
+            guard !Task.isCancelled, let self else { return }
+            self.undoOffer = nil
+            self.store.forgetRemoval()
+        }
+    }
+
+    /// The banner's Undo: the removed items come back where they were, selected, and
+    /// the grid scrolls to them. Tiles still about to turn to dust simply stay.
+    func undoRemoval() {
+        guard let offer = undoOffer else { return }
+        undoTask?.cancel()
+        undoTask = nil
+        undoOffer = nil
+        dissolvingItemIDs.subtract(offer.ids)
+        store.undoRemoval()
+        let back = offer.ids.filter { id in store.items.contains { $0.id == id } }
+        guard !back.isEmpty else { return }
+        Log.storage.info("Undid removing \(back.count, privacy: .public) item(s)")
+        selection = Set(shownItems.map(\.id)).intersection(back)
+        reveal(back)
     }
 
     /// For something that went wrong outside the panel, such as a file that wouldn't open.
@@ -1899,4 +1935,15 @@ private extension ShelfItem.Draft {
         case .promise, .refusedLink: return nil
         }
     }
+}
+
+/// What the banner under the shelf offers to undo after a Remove.
+struct UndoOffer: Equatable, Identifiable {
+    let id = UUID()
+    /// "report.pdf deleted", or "3 items deleted".
+    let message: String
+    /// Every item that Remove took off the shelf.
+    let ids: Set<ShelfItem.ID>
+    /// When Undo stops being possible, for the countdown.
+    let ends: Date
 }
