@@ -112,27 +112,26 @@ final class PDFConverter {
             return
         }
 
-        // A document that lives in Polka's folder has no folder of yours to go next to.
-        let livesInPolka = copies.folderName(containing: document.path) != nil
         let documentName = document.lastPathComponent
-        let placed = livesInPolka ? nil : await NextToFile.move(pdf, into: document.deletingLastPathComponent()) {
+        let (placement, livesInPolka) = await NextToFile.place(pdf, madeFrom: document,
+                                                               copies: copies, saver: saver) {
             PDFConversion.pdfName(for: documentName, attempt: $0)
         }
         let draft: ShelfItem.Draft
-        if let placed {
-            copies.removeFolder(named: staging.lastPathComponent)
+        switch placement {
+        case .nextToSource(let placed):
             guard addsPlacedTile else {
                 Log.storage.info("Converted a document in an open folder to PDF")
                 outcome.placed.append(placed)
                 return
             }
             draft = ShelfItem.Draft(fileURL: placed)
-        } else if let saved = await saver?.save(pdf) {
+        case .inSaveFolder(let saved):
             if !livesInPolka {
                 outcome.inSaveFolder.append(saved.lastPathComponent)
             }
             draft = ShelfItem.Draft(fileURL: saved)
-        } else {
+        case .keptInPolka(let pdf):
             // Without a save folder, a document that lives in Polka has nowhere else
             // for its PDF, as before, so that says nothing.
             if !livesInPolka || saver != nil {

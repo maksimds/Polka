@@ -33,6 +33,15 @@ struct ShelfItemCommands {
     /// Right-click > Add to Shelf, on a tile of a folder on disk opened in the panel:
     /// the tile, or the whole selection if the tile is in it.
     var addToShelf: @MainActor (ShelfItem.ID) -> Void = { _ in }
+    /// Right-click > Copy Text on a picture: the tile, or every picture in the
+    /// selection if the tile is in it. Nil leaves the image actions out.
+    var copyText: (@MainActor (ShelfItem.ID) -> Void)?
+    /// Right-click > Remove Background, or Convert Image > a format, the same way.
+    /// Nil when Polka has nowhere to make files, which leaves the image actions out.
+    var editImage: (@MainActor (ShelfItem.ID, ImageConverter.Action) -> Void)?
+    /// How many selected pictures the image actions would work on, for "Remove
+    /// Background from 3 Images".
+    var imageSelectionCount: @MainActor () -> Int = { 0 }
 }
 
 /// One line in the Send To submenu: a Mac nearby, or a note that can't be chosen,
@@ -330,6 +339,9 @@ struct ShelfGridView: View {
                       onShowInfo: { commands.showInfo(item.id) },
                       onOpenInFinder: { commands.openInFinder(item.id) },
                       onAddToShelf: { commands.addToShelf(item.id) },
+                      imageSelectionCount: commands.imageSelectionCount(),
+                      onCopyText: commands.copyText.map { copyText in { copyText(item.id) } },
+                      onEditImage: commands.editImage.map { edit in { edit(item.id, $0) } },
                       copyableSelectionCount: copyableSelectionCount,
                       copyPulses: copyPulses[item.id] ?? 0,
                       onCopy: { commands.copy(item.id) },

@@ -74,6 +74,15 @@ struct ShelfItemTile: View {
     /// "Add to Shelf", on a tile of a folder on disk: this item, or the whole
     /// selection if this item is in it.
     var onAddToShelf: @MainActor () -> Void = {}
+    /// How many selected pictures the image actions would work on, for "Copy Text
+    /// from 3 Images".
+    var imageSelectionCount = 0
+    /// "Copy Text", on a picture: this one, or every picture in the selection if this
+    /// one is in it. Nil leaves the image actions out.
+    var onCopyText: (@MainActor () -> Void)?
+    /// "Remove Background", or "Convert Image" > a format, the same way. Nil when
+    /// Polka has nowhere to make files.
+    var onEditImage: (@MainActor (ImageConverter.Action) -> Void)?
     /// How many selected tiles "Copy" would copy, for the menu's "Copy 3 Items".
     let copyableSelectionCount: Int
     /// Counts this tile's copies; each new one pulses its picture once.
@@ -242,6 +251,7 @@ struct ShelfItemTile: View {
         // Always enabled: past the limit, choosing it says why nothing was pinned.
         entries.append(TileDragView.MenuEntry(title: item.isPinned ? "Unpin" : "Pin",
                                               action: onTogglePinned))
+        entries += imageEntries
         if let onConvertToPDF, PDFConversion.canConvert(item) {
             let convertCount = isSelected ? max(convertibleSelectionCount, 1) : 1
             entries.append(TileDragView.MenuEntry(title: convertCount > 1 ? "Convert \(convertCount) Items to PDF"
@@ -312,6 +322,7 @@ struct ShelfItemTile: View {
         entries.append(TileDragView.MenuEntry(title: addCount > 1 ? "Add \(addCount) Items to Shelf" : "Add to Shelf",
                                               startsGroup: true,
                                               action: onAddToShelf))
+        entries += imageEntries
         if let onConvertToPDF, PDFConversion.canConvert(item) {
             let convertCount = isSelected ? max(convertibleSelectionCount, 1) : 1
             entries.append(TileDragView.MenuEntry(title: convertCount > 1 ? "Convert \(convertCount) Items to PDF"
@@ -320,6 +331,42 @@ struct ShelfItemTile: View {
                                                   startsGroup: true,
                                                   action: onConvertToPDF))
         }
+        return entries
+    }
+
+    /// A picture's own group, set apart like Convert to PDF, since each makes something
+    /// new rather than changing the picture: "Copy Text" (what Vision reads, onto the
+    /// clipboard), "Remove Background" (a see-through PNG next to it), and "Convert
+    /// Image", a submenu of the formats this Mac writes, Finder's JPEG, PNG and HEIC,
+    /// the picture's own greyed out. Each acts on every picture in the selection if
+    /// this one is in it, and says how many.
+    private var imageEntries: [TileDragView.MenuEntry] {
+        guard ImageConversion.isImage(item), let onCopyText else { return [] }
+        let count = isSelected ? max(imageSelectionCount, 1) : 1
+        var entries = [TileDragView.MenuEntry(title: count > 1 ? "Copy Text from \(count) Images" : "Copy Text from Image",
+                                              isEnabled: isAvailable,
+                                              startsGroup: true,
+                                              action: onCopyText)]
+        guard let onEditImage else { return entries }
+        let isFree = isAvailable && !isConverting
+        entries.append(TileDragView.MenuEntry(title: count > 1 ? "Remove Background from \(count) Images"
+                                                               : "Remove Background",
+                                              isEnabled: isFree,
+                                              action: { onEditImage(.removeBackground) }))
+        // Several pictures may be in different formats; those already in the one
+        // chosen are skipped.
+        let own = count > 1 ? nil : ImageConversion.format(of: item)
+        var convert = TileDragView.MenuEntry(title: count > 1 ? "Convert \(count) Images" : "Convert Image",
+                                             isEnabled: isFree,
+                                             action: {})
+        convert.submenu = {
+            ImageFormat.writable.map { format in
+                TileDragView.MenuEntry(title: format.title, isEnabled: format != own) {
+                    onEditImage(.convert(format))
+                }
+            }
+        }
+        entries.append(convert)
         return entries
     }
 

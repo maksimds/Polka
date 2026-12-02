@@ -132,6 +132,104 @@ final class ShelfStore: ObservableObject {
         commit(Self.removing(ids, from: items))
     }
 
+    // MARK: - Undo
+
+    /// Items just removed with Undo still possible: the shelf as it was before, and
+    /// which of its items went. Their copies and link icons stay on disk meanwhile
+    /// (`heldItems`), so an undone tile finds them again.
+    struct Removal: Equatable {
+        /// The whole list just before the first of these items was removed.
+        var before: [ShelfItem]
+        var ids: Set<ShelfItem.ID>
+
+        /// The removed items as they were.
+        var items: [ShelfItem] { before.filter { ids.contains($0.id) } }
+    }
+
+    /// The last removal that can still be undone, until `forgetRemoval()`.
+    @Published private(set) var lastRemoval: Removal?
+
+    /// Every item still holding something on disk: what's on the shelf, plus what
+    /// Undo could bring back. What cleans up copies and icons watches this rather
+    /// than `$items`. `@Published` sends a change before it's made, so this combines
+    /// the values handed over rather than reading the store.
+    var itemsInUse: AnyPublisher<[ShelfItem], Never> {
+        $items.combineLatest($lastRemoval)
+            .map { items, removal in items + (removal?.items ?? []) }
+            .eraseToAnyPublisher()
+    }
+
+    /// Removes items as `remove(ids:)` does, keeping them for Undo. With `joiningLast`,
+    /// they join the removal that can be undone now (tiles of one Remove that turned
+    /// to dust a moment apart); otherwise they replace it, and what it held is let go.
+    func removeUndoably(ids: Set<ShelfItem.ID>, joiningLast: Bool = false) {
+        guard items.contains(where: { ids.contains($0.id) }) else { return }
+        // Held first, then removed, so their copies are never out of use in between.
+        if joiningLast, var removal = lastRemoval {
+            let unknown = items.filter { ids.contains($0.id) && !removal.before.map(\.id).contains($0.id) }
+            removal.before += unknown
+            removal.ids.formUnion(ids)
+            lastRemoval = removal
+        } else {
+            lastRemoval = Removal(before: items, ids: ids)
+        }
+        commit(Self.removing(ids, from: items))
+    }
+
+    /// Undo can no longer bring the last removal back; its copies and icons may go.
+    func forgetRemoval() {
+        guard lastRemoval != nil else { return }
+        lastRemoval = nil
+    }
+
+    /// Puts the last removal back, each item after the one it followed, and the tiles
+    /// of a removed shelf folder back into it with their pins. What changed meanwhile
+    /// stays: an item added again since isn't doubled, and a tile whose folder is gone
+    /// comes back onto the shelf. Returns the ids of the items back on the shelf.
+    @discardableResult
+    func undoRemoval() -> [ShelfItem.ID] {
+        guard let removal = lastRemoval else { return [] }
+        let restored = Self.restoring(removal, into: items)
+        // Back first, then let go, so their copies are never out of use in between.
+        commit(restored.list)
+        lastRemoval = nil
+        return restored.ids
+    }
+
+    private static func restoring(_ removal: Removal,
+                                  into list: [ShelfItem]) -> (list: [ShelfItem], ids: [ShelfItem.ID]) {
+        let removedFolders = Set(removal.items.filter(\.isShelfFolder).map(\.id))
+        let before = Dictionary(removal.before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // A removed folder's tiles went onto the shelf; they go back into it.
+        var current = list.map { item -> ShelfItem in
+            guard item.folderID == nil, let old = before[item.id],
+                  let folderID = old.folderID, removedFolders.contains(folderID) else { return item }
+            var item = item
+            item.folderID = folderID
+            item.pinned = old.pinned
+            return item
+        }
+        var seen = Set(current.flatMap(\.dedupeKeys))
+        var placed = Set(current.map(\.id))
+        var ids: [ShelfItem.ID] = []
+        for (index, old) in removal.before.enumerated() where removal.ids.contains(old.id) {
+            guard !placed.contains(old.id), seen.isDisjoint(with: old.dedupeKeys) else { continue }
+            var item = old
+            if let folderID = item.folderID, !placed.contains(folderID), !removedFolders.contains(folderID) {
+                item.folderID = nil
+                item.pinned = nil
+            }
+            // Right after the nearest item before it that's on the shelf now.
+            let anchor = removal.before[..<index].last { placed.contains($0.id) }
+            let at = anchor.flatMap { anchor in current.firstIndex { $0.id == anchor.id } }.map { $0 + 1 } ?? 0
+            current.insert(item, at: at)
+            placed.insert(item.id)
+            seen.formUnion(item.dedupeKeys)
+            ids.append(item.id)
+        }
+        return (current, ids)
+    }
+
     /// Moves items to a new place among the tiles of the shelf or of the shelf folder
     /// `folderID`, side by side and in the order they were in, with the first of them
     /// at `index`, counted among that place's tiles (see `moving(_:to:)`). Saves only

@@ -153,6 +153,7 @@ struct NotchView: View {
         // The update sign arriving grows the closed shape down with the opening's spring.
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : Self.openSpring, value: model.isUpdateSignShown)
         .animation(.easeOut(duration: 0.15), value: model.notice)
+        .animation(.easeOut(duration: 0.15), value: model.undoOffer)
         .animation(.easeOut(duration: 0.15), value: model.nearbyReceiving.first?.id)
     }
 
@@ -345,7 +346,13 @@ struct NotchView: View {
                 NearbyReceivingBanner(receiving: receiving) { model.cancelReceiving(receiving.id) }
                     .transition(.opacity)
             }
-            if let notice = model.notice {
+            // Undo takes the message's place for its few seconds; the message is
+            // still there after.
+            if let offer = model.undoOffer {
+                UndoBanner(offer: offer) { model.undoRemoval() }
+                    .id(offer.id)
+                    .transition(.opacity)
+            } else if let notice = model.notice {
                 NoticeBanner(message: notice) { model.dismissNotice() }
                     .transition(.opacity)
             }

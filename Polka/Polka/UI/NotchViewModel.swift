@@ -66,7 +66,6 @@ final class NotchViewModel: ObservableObject {
             if state != .expanded {
                 finishDissolving(dissolvingItemIDs)
                 dust.clear()
-                dustSettlesAt = nil
             }
             if state == .collapsed {
                 clearSelection()
@@ -162,6 +161,13 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var tileMoveInto: TileDrop.Into?
     /// Tiles just dropped, hidden while their pictures glide into place.
     @Published private(set) var landingItemIDs: Set<ShelfItem.ID> = []
+    /// "report.pdf deleted" with Undo, under the shelf for `undoSeconds` after a Remove.
+    /// It doesn't hold the shelf open: the shelf closes as usual, and opened again
+    /// before the time is up, it's still there.
+    @Published private(set) var undoOffer: UndoOffer?
+    private var undoTask: Task<Void, Never>?
+    /// How long Undo stays possible after a Remove.
+    static let undoSeconds: TimeInterval = 5
     /// Removed tiles taking their pictures for the dust, just before they leave the shelf.
     @Published private(set) var dissolvingItemIDs: Set<ShelfItem.ID> = []
     /// True while the tiles close the gap that dust left, which they do slowly.
@@ -172,13 +178,6 @@ final class NotchViewModel: ObservableObject {
     private var dissolvedItemIDs: Set<ShelfItem.ID> = []
     private var isFinishingDissolve = false
     private var gapTask: Task<Void, Never>?
-    /// When the last removed tile's dust will have risen and faded. The controller keeps
-    /// the shelf open until then, wherever the pointer is, since Remove in a right-click
-    /// menu is often chosen with the pointer below the shelf, and collapsing at once
-    /// cut the dust short. Not published: nothing is drawn from it.
-    private(set) var dustSettlesAt: ContinuousClock.Instant?
-    /// True while removed tiles are turning to dust on the open shelf.
-    var isDustRising: Bool { dustSettlesAt.map { ContinuousClock.now < $0 } ?? false }
     /// How long a removed tile may take to hand over its picture before it leaves anyway.
     private static let dissolveTimeout: Duration = .milliseconds(250)
     /// How long the grid's tiles take to close the gap, so the slow reflow covers it.
@@ -196,6 +195,8 @@ final class NotchViewModel: ObservableObject {
     private let copies: CopyKeeper?
     /// Nil when Polka has no folder of its own to make PDFs in.
     private let converter: PDFConverter?
+    /// Remove Background and Convert Image; nil when Polka has nowhere to make files.
+    private let imageConverter: ImageConverter?
     /// Nil when Polka has no folder of its own to make zips in.
     private let compressor: FolderCompressor?
     /// Remembers a "Sort By" choice for the next launch.
@@ -212,6 +213,7 @@ final class NotchViewModel: ObservableObject {
     init(store: ShelfStore,
          copies: CopyKeeper? = nil,
          converter: PDFConverter? = nil,
+         imageConverter: ImageConverter? = nil,
          compressor: FolderCompressor? = nil,
          saveSort: @escaping (ShelfSort) -> Void = { ShelfSettings().shelfSort = $0 },
          diskSort: ShelfSort = ShelfSettings().diskFolderSort,
@@ -220,6 +222,7 @@ final class NotchViewModel: ObservableObject {
         self.store = store
         self.copies = copies
         self.converter = converter
+        self.imageConverter = imageConverter
         self.compressor = compressor
         self.saveSort = saveSort
         self.diskSort = diskSort
@@ -229,6 +232,10 @@ final class NotchViewModel: ObservableObject {
 
     var canConvertToPDF: Bool {
         converter != nil
+    }
+
+    var canEditImages: Bool {
+        imageConverter != nil
     }
 
     var canCompress: Bool {
@@ -847,6 +854,122 @@ final class NotchViewModel: ObservableObject {
         case 0: return nil
         case 1: return "Couldn't save \(outcome.keptInPolka[0]) next to its document, so Polka keeps it"
         default: return "Couldn't save \(outcome.keptInPolka.count) PDFs next to their documents, so Polka keeps them"
+        }
+    }
+
+    // MARK: - Image actions
+
+    /// The pictures an image tile's actions work on: the whole selection if `id` is in
+    /// it, otherwise just `id`. Anything that isn't a picture, can't be found, or is
+    /// busy being converted is skipped, and with a `format`, so are pictures already in
+    /// it. In shelf order.
+    func imagesToEdit(from id: ShelfItem.ID, skipping format: ImageFormat? = nil) -> [ShelfItem] {
+        let ids = selection.contains(id) ? selection : [id]
+        return placeItems.filter { item in
+            ids.contains(item.id) && canEditImageNow(item)
+                && (format == nil || ImageConversion.format(of: item) != format)
+        }
+    }
+
+    /// How many selected pictures the image actions would work on, for the menu's
+    /// "Remove Background from 3 Images".
+    var imageSelectionCount: Int {
+        guard !selection.isEmpty else { return 0 }
+        return placeItems.filter { selection.contains($0.id) && canEditImageNow($0) }.count
+    }
+
+    private func canEditImageNow(_ item: ShelfItem) -> Bool {
+        ImageConversion.isImage(item)
+            && !store.missingItemIDs.contains(item.id)
+            && !store.convertingItemIDs.contains(item.id)
+    }
+
+    /// The tile's "Copy Text": the text Vision reads in the picture, or in each picture
+    /// of the selection, a blank line between them, goes on the clipboard as plain
+    /// text. Each picture it came from pulses, as for Copy, since Polka isn't the app
+    /// you're in. A picture with no text says so in the panel.
+    func copyText(from id: ShelfItem.ID, to pasteboard: NSPasteboard = .general) {
+        let images = imagesToEdit(from: id)
+        guard !images.isEmpty else { return }
+        Task {
+            var texts: [String] = []
+            var found: [ShelfItem.ID] = []
+            for image in images {
+                guard let text = try? await ImageWork.recognizedText(at: image.url), !text.isEmpty else { continue }
+                texts.append(text)
+                found.append(image.id)
+            }
+            guard !texts.isEmpty else {
+                notice = images.count == 1 ? "No text found in \(images[0].displayName)"
+                                           : "No text found in these \(images.count) images"
+                return
+            }
+            pasteboard.clearContents()
+            pasteboard.setString(texts.joined(separator: "\n\n"), forType: .string)
+            for id in found {
+                copyPulses[id, default: 0] += 1
+            }
+            Log.drop.info("Copied the text of \(found.count, privacy: .public) of \(images.count, privacy: .public) pictures")
+        }
+    }
+
+    /// The tile's "Remove Background" and "Convert Image": each new picture lands right
+    /// after the one it came from, and the grid scrolls to the first, as for Convert to
+    /// PDF. In a folder from disk, they go next to their pictures there instead.
+    func editImages(from id: ShelfItem.ID, _ action: ImageConverter.Action) {
+        guard let imageConverter else { return }
+        var format: ImageFormat?
+        if case .convert(let target) = action { format = target }
+        let images = imagesToEdit(from: id, skipping: format)
+        guard !images.isEmpty else { return }
+        let onDisk = diskPlace != nil
+        Task {
+            let outcome = onDisk ? await imageConverter.runOnDisk(action, on: images)
+                                 : await imageConverter.run(action, on: images.map(\.id))
+            if let first = outcome.placed.first {
+                loadListing(showing: first)
+            }
+            if let message = Self.imageMessage(for: outcome) {
+                notice = message
+            }
+            let added = Set(outcome.added)
+            guard let first = store.items.first(where: { added.contains($0.id) })?.id else { return }
+            if state == .expanded {
+                itemToShow = first
+            } else {
+                revealWhenOpened(first)
+            }
+        }
+    }
+
+    /// What went wrong matters more than where a file ended up, so it's the one said.
+    static func imageMessage(for outcome: ImageConverter.Outcome) -> String? {
+        switch outcome.failed.count {
+        case 0: break
+        case 1: return "Couldn't make a new picture from \(outcome.failed[0])"
+        default: return "Couldn't make new pictures from \(outcome.failed.count) images"
+        }
+        switch outcome.noSubject.count {
+        case 0: break
+        case 1: return "Couldn't find anything in front of the background in \(outcome.noSubject[0])"
+        default: return "Couldn't find anything in front of the background in \(outcome.noSubject.count) images"
+        }
+        if let folder = outcome.saveFolderName {
+            switch outcome.keptInPolka.count {
+            case 0: break
+            case 1: return "Couldn't save \(outcome.keptInPolka[0]) to \(folder), so Polka keeps it"
+            default: return "Couldn't save \(outcome.keptInPolka.count) pictures to \(folder), so Polka keeps them"
+            }
+            switch outcome.inSaveFolder.count {
+            case 0: return nil
+            case 1: return "Couldn't save \(outcome.inSaveFolder[0]) next to its picture, so it's in \(folder)"
+            default: return "Couldn't save \(outcome.inSaveFolder.count) pictures next to the originals, so they're in \(folder)"
+            }
+        }
+        switch outcome.keptInPolka.count {
+        case 0: return nil
+        case 1: return "Couldn't save \(outcome.keptInPolka[0]) next to its picture, so Polka keeps it"
+        default: return "Couldn't save \(outcome.keptInPolka.count) pictures next to the originals, so Polka keeps them"
         }
     }
 
@@ -1473,18 +1596,15 @@ final class NotchViewModel: ObservableObject {
     /// without the dust's view, they leave at once and shrink away.
     func remove(_ ids: Set<ShelfItem.ID>) {
         let leaving = ids.filter { id in store.items.contains { $0.id == id } }
+        offerUndo(for: leaving)
         guard state == .expanded, dust.canScatter,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               !leaving.isEmpty else {
-            store.remove(ids: ids)
+            store.removeUndoably(ids: leaving)
             selection.subtract(ids)
             return
         }
         dissolvingItemIDs.formUnion(leaving)
-        // The tiles hand their pictures over within a frame or two, so the dust ends
-        // about this long from now. A later removal pushes it back.
-        let settles = ContinuousClock.now + .seconds(DustMetalView.duration)
-        dustSettlesAt = max(dustSettlesAt ?? settles, settles)
         // In case a tile never gets to take its picture, it leaves anyway.
         Task { [weak self] in
             try? await Task.sleep(for: Self.dissolveTimeout)
@@ -1518,7 +1638,11 @@ final class NotchViewModel: ObservableObject {
         dissolvingItemIDs.subtract(leaving)
         // Selected tiles stay selected until now, so their highlight turns to dust too.
         selection.subtract(leaving)
-        store.remove(ids: leaving)
+        // Tiles of one Remove that leave a moment apart can be undone together.
+        let joining = undoOffer.map { offer in
+            store.lastRemoval.map { !$0.ids.isDisjoint(with: offer.ids) } ?? false
+        } ?? false
+        store.removeUndoably(ids: leaving, joiningLast: joining)
         // Long enough for the grid to animate this change; another tile removed in the
         // meantime closes its gap the same way.
         gapTask?.cancel()
@@ -1527,6 +1651,42 @@ final class NotchViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.isClosingDustGap = false
         }
+    }
+
+    // MARK: - Undo
+
+    /// Shows "report.pdf deleted" (or "3 items deleted") with Undo for `undoSeconds`.
+    /// A Remove in the meantime takes its place, and the one before can't be undone.
+    private func offerUndo(for ids: Set<ShelfItem.ID>) {
+        let removed = store.items.filter { ids.contains($0.id) }
+        guard let first = removed.first else { return }
+        let name = removed.count == 1 ? first.displayName : "\(removed.count) items"
+        undoOffer = UndoOffer(message: "\(name) deleted",
+                              ids: ids,
+                              ends: Date().addingTimeInterval(Self.undoSeconds))
+        undoTask?.cancel()
+        undoTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.undoSeconds))
+            guard !Task.isCancelled, let self else { return }
+            self.undoOffer = nil
+            self.store.forgetRemoval()
+        }
+    }
+
+    /// The banner's Undo: the removed items come back where they were, selected, and
+    /// the grid scrolls to them. Tiles still about to turn to dust simply stay.
+    func undoRemoval() {
+        guard let offer = undoOffer else { return }
+        undoTask?.cancel()
+        undoTask = nil
+        undoOffer = nil
+        dissolvingItemIDs.subtract(offer.ids)
+        store.undoRemoval()
+        let back = offer.ids.filter { id in store.items.contains { $0.id == id } }
+        guard !back.isEmpty else { return }
+        Log.storage.info("Undid removing \(back.count, privacy: .public) item(s)")
+        selection = Set(shownItems.map(\.id)).intersection(back)
+        reveal(back)
     }
 
     /// For something that went wrong outside the panel, such as a file that wouldn't open.
@@ -1899,4 +2059,15 @@ private extension ShelfItem.Draft {
         case .promise, .refusedLink: return nil
         }
     }
+}
+
+/// What the banner under the shelf offers to undo after a Remove.
+struct UndoOffer: Equatable, Identifiable {
+    let id = UUID()
+    /// "report.pdf deleted", or "3 items deleted".
+    let message: String
+    /// Every item that Remove took off the shelf.
+    let ids: Set<ShelfItem.ID>
+    /// When Undo stops being possible, for the countdown.
+    let ends: Date
 }

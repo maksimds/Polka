@@ -83,7 +83,7 @@ Right-click an item and choose **Rename**:
 Type the new name and press **Return**, or press **Esc** to keep the old one. Text and Polka's own folders just have **Rename**.
 
 ### Remove
-Point at an item and click the **×** on its corner, or right-click and choose **Remove**. This only takes it off the shelf. Your file stays where it is. Removing a folder puts the items inside it back on the shelf.
+Point at an item and click the **×** on its corner, or right-click and choose **Remove**. This only takes it off the shelf. Your file stays where it is. Removing a folder puts the items inside it back on the shelf. Changed your mind? Click **Undo** at the bottom of the shelf within 5 seconds.
 
 ### Where your files are
 Polka remembers where your files are and follows them if you move or rename them. If you delete a file, its item shows **Unavailable**.
@@ -92,6 +92,14 @@ Files that Polka makes or receives, such as pictures you paste, photos dragged f
 
 ### Convert to PDF
 Right-click a document (Word, RTF or plain text) and choose **Convert to PDF**. The PDF is saved next to the original and added to the shelf. Your Mac may ask once if Polka can save to that folder. Click **Allow**.
+
+### Pictures
+Right-click a picture for three more choices. Each works on every selected picture at once, and the original is never changed.
+- **Copy Text from Image** reads the text in the picture, in any language, and puts it on the clipboard, ready to paste.
+- **Remove Background** keeps what's in front, like a person or a product, and saves it as "photo no bg.png" with a see-through background.
+- **Convert Image** saves a copy as JPEG, PNG or HEIC.
+
+New pictures are saved next to the original and added to the shelf right after it.
 
 ### Screenshots
 In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them, and are saved in the same folder as other new files.
