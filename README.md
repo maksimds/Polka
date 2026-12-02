@@ -44,7 +44,7 @@ Drag an item from the shelf into any app, folder or email. It stays on the shelf
 To copy instead, right-click an item and choose **Copy**, or select items and press **Command-C (⌘C)** while your pointer is over the shelf. Then paste wherever you like: Finder gets a copy of the file, and an email gets it attached.
 
 ### Open and preview
-Double-click an item to open it. A folder opens right on the shelf (see Folders from your Mac below). To peek without opening it, right-click and choose **Quick Look**. **Get Info** shows the same info window as Finder.
+Double-click an item to open it. A folder opens right on the shelf (see Folders from your Mac below). To peek without opening it, right-click and choose **Quick Look**. **Get Info** shows its kind, size, location and dates in an Info window, right over the app you're in.
 
 ### Share
 Right-click an item and choose **Share** to send it with AirDrop, Mail, Messages, Notes and more, just like sharing from Finder. Links are shared as their web address, and text as text.

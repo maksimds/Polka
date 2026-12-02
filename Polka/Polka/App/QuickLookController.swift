@@ -25,18 +25,18 @@ final class QuickLookController: NSObject {
             isOpen = true
             focus.rememberFrontmostApp()
         }
-        NSApp.activate()
         observeClose(of: panel)
 
         if panel.isVisible {
             // Already open: show the new files in it.
             panel.updateController()
             panel.reloadData()
-        } else {
-            panel.makeKeyAndOrderFront(nil)
         }
+        // Over the app you're in, on its Space, without making Polka the active app,
+        // which would take you to the desktop from a full-screen app. Set every time,
+        // since the panel is shared.
+        panel.showOverActiveApp()
         panel.currentPreviewItemIndex = 0
-        panel.orderFrontRegardless()
     }
 
     // MARK: - Control, passed on by the app delegate

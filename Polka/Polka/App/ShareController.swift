@@ -91,11 +91,12 @@ final class ShareController: NSObject {
         onFinished?()
     }
 
-    /// Settings and Quick Look. The share service's own window may still be on its way
-    /// out at this point, so it doesn't count.
+    /// Settings, Quick Look and Get Info. The share service's own window may still be
+    /// on its way out at this point, so it doesn't count.
     private var isAnotherPolkaWindowOpen: Bool {
         NSApp.windows.contains { window in
-            window.isVisible && (window.delegate is SettingsWindowController || window is QLPreviewPanel)
+            window.isVisible && (window.delegate is SettingsWindowController || window is QLPreviewPanel
+                                 || window is ItemInfoWindow)
         }
     }
 }

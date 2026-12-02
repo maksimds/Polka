@@ -19,7 +19,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var isBrowsing = false
     /// Gives focus back to the app you were in once Settings closes.
     private let focus: FocusReturner
-    private(set) var window: NSWindow?
+    private(set) var window: PolkaWindow?
     private let tabModel = SettingsTabModel()
     /// The room the window last opened in, for refitting it when the tab changes.
     private var area: NSRect?
@@ -59,9 +59,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// Opens on `screen` (the pointer's if nil), below `top` if given: the bottom of the
     /// open shelf, which floats above normal windows and would cover Settings' top.
     ///
-    /// From a full-screen app, macOS takes you to the desktop to show it, since a
-    /// full-screen Space only holds that app's windows. The window's Space behavior is
-    /// left as macOS sets it for that; joining the active Space would keep it there.
+    /// It opens over the app you're in, on the Space you're on, full-screen apps
+    /// included, without making Polka the active app (`PolkaWindow`), rather than
+    /// macOS taking you to the desktop.
     func show(on screen: NSScreen? = nil, below top: CGFloat? = nil) {
         focus.rememberFrontmostApp()
         let window = self.window ?? makeWindow()
@@ -77,11 +77,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // The Screenshot toolbar may have picked another save location since.
         screenshots?.refresh()
 
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
-        // If macOS turns the activation down, the window still comes to the front,
-        // and one click on it gives it focus.
-        window.orderFrontRegardless()
+        window.show()
         if isOpening {
             clearCaret(in: window)
         }
@@ -98,8 +94,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - NSWindowDelegate
 
-    /// Polka has no other window that can take focus, so when Settings closes macOS
-    /// leaves Polka active with nothing to type into. Hand focus back instead.
+    /// If Polka was the active app (Settings chosen from its own menu bar), macOS would
+    /// leave it active with nothing to type into once Settings closes. Hand focus back
+    /// instead. `handBack` does nothing while another app is active.
     func windowWillClose(_ notification: Notification) {
         focus.handBack(after: "Settings")
         updateBrowsing(isClosing: true)
@@ -118,7 +115,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - Private
 
-    private func makeWindow() -> NSWindow {
+    private func makeWindow() -> PolkaWindow {
         let content = NSHostingController(rootView: root(showing: tabModel))
         // Polka sizes the window itself (`fit`), rather than the window taking the
         // form's full height, which can be taller than a small screen.
@@ -234,9 +231,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// Polka's menu bar has no File menu, so no Close item, and the window handles
-/// Cmd-W itself.
-private final class SettingsWindow: NSWindow {
+/// Closes with Cmd-W and opens over the app you're in (`PolkaWindow`).
+private final class SettingsWindow: PolkaWindow {
     /// A click anywhere but the field being typed in ends the typing and applies it, as
     /// in Finder. On its own, AppKit keeps the field going when you click a control
     /// that doesn't take typing, such as a swatch, or the window's background.
@@ -247,14 +243,5 @@ private final class SettingsWindow: NSWindow {
             makeFirstResponder(nil)
         }
         super.sendEvent(event)
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           event.charactersIgnoringModifiers == "w" {
-            performClose(nil)
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
     }
 }
