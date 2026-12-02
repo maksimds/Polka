@@ -100,6 +100,7 @@ final class NotchPanelController {
          images: ShelfItemImages,
          copies: CopyKeeper?,
          converter: PDFConverter?,
+         imageConverter: ImageConverter? = nil,
          compressor: FolderCompressor? = nil,
          quickLook: QuickLookController,
          itemInfo: ItemInfoWindowController,
@@ -127,7 +128,8 @@ final class NotchPanelController {
         self.copies = copies
         self.openSettings = openSettings
         dragSource = ShelfDragSource(images: images)
-        model = NotchViewModel(store: store, copies: copies, converter: converter, compressor: compressor)
+        model = NotchViewModel(store: store, copies: copies, converter: converter,
+                               imageConverter: imageConverter, compressor: compressor)
     }
 
     func start() {
@@ -668,18 +670,24 @@ final class NotchPanelController {
     /// Each one but Copy and Share collapses the panel first, so it isn't covering what
     /// opens. The files are worked out before that, since collapsing clears the selection.
     private var itemCommands: ShelfItemCommands {
-        ShelfItemCommands(open: { [weak self] in self?.openItem($0) },
-                          quickLook: { [weak self] in self?.quickLookItems(from: $0) },
-                          showInfo: { [weak self] in self?.showInfoForItems(from: $0) },
-                          copy: { [weak self] in self?.model.copy(from: $0) },
-                          share: { [weak self] in self?.shareItems(from: $0, pointingAt: $1, $2) },
-                          sendTargets: { [weak self] in self?.sendTargets(for: $0) },
-                          send: { [weak self] in self?.send(from: $0, to: $1) },
-                          stopSending: { [weak self] in self?.model.stopSending($0) },
-                          moveDestinations: { [weak self] in self?.model.moveDestinations(for: $0) ?? [] },
-                          move: { [weak self] in self?.model.move(from: $0, toFolder: $1) },
-                          openInFinder: { [weak self] in self?.openInFinder($0) },
-                          addToShelf: { [weak self] in self?.model.addToShelf(from: $0) })
+        var commands = ShelfItemCommands(open: { [weak self] in self?.openItem($0) },
+                                         quickLook: { [weak self] in self?.quickLookItems(from: $0) },
+                                         showInfo: { [weak self] in self?.showInfoForItems(from: $0) },
+                                         copy: { [weak self] in self?.model.copy(from: $0) },
+                                         share: { [weak self] in self?.shareItems(from: $0, pointingAt: $1, $2) },
+                                         sendTargets: { [weak self] in self?.sendTargets(for: $0) },
+                                         send: { [weak self] in self?.send(from: $0, to: $1) },
+                                         stopSending: { [weak self] in self?.model.stopSending($0) },
+                                         moveDestinations: { [weak self] in self?.model.moveDestinations(for: $0) ?? [] },
+                                         move: { [weak self] in self?.model.move(from: $0, toFolder: $1) },
+                                         openInFinder: { [weak self] in self?.openInFinder($0) },
+                                         addToShelf: { [weak self] in self?.model.addToShelf(from: $0) })
+        commands.copyText = { [weak self] id in self?.model.copyText(from: id) }
+        if model.canEditImages {
+            commands.editImage = { [weak self] id, action in self?.model.editImages(from: id, action) }
+        }
+        commands.imageSelectionCount = { [weak self] in self?.model.imageSelectionCount ?? 0 }
+        return commands
     }
 
     /// Double-click. A file that can't be found does nothing, as it can't be dragged.

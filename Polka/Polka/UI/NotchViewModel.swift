@@ -195,6 +195,8 @@ final class NotchViewModel: ObservableObject {
     private let copies: CopyKeeper?
     /// Nil when Polka has no folder of its own to make PDFs in.
     private let converter: PDFConverter?
+    /// Remove Background and Convert Image; nil when Polka has nowhere to make files.
+    private let imageConverter: ImageConverter?
     /// Nil when Polka has no folder of its own to make zips in.
     private let compressor: FolderCompressor?
     /// Remembers a "Sort By" choice for the next launch.
@@ -211,6 +213,7 @@ final class NotchViewModel: ObservableObject {
     init(store: ShelfStore,
          copies: CopyKeeper? = nil,
          converter: PDFConverter? = nil,
+         imageConverter: ImageConverter? = nil,
          compressor: FolderCompressor? = nil,
          saveSort: @escaping (ShelfSort) -> Void = { ShelfSettings().shelfSort = $0 },
          diskSort: ShelfSort = ShelfSettings().diskFolderSort,
@@ -219,6 +222,7 @@ final class NotchViewModel: ObservableObject {
         self.store = store
         self.copies = copies
         self.converter = converter
+        self.imageConverter = imageConverter
         self.compressor = compressor
         self.saveSort = saveSort
         self.diskSort = diskSort
@@ -228,6 +232,10 @@ final class NotchViewModel: ObservableObject {
 
     var canConvertToPDF: Bool {
         converter != nil
+    }
+
+    var canEditImages: Bool {
+        imageConverter != nil
     }
 
     var canCompress: Bool {
@@ -846,6 +854,122 @@ final class NotchViewModel: ObservableObject {
         case 0: return nil
         case 1: return "Couldn't save \(outcome.keptInPolka[0]) next to its document, so Polka keeps it"
         default: return "Couldn't save \(outcome.keptInPolka.count) PDFs next to their documents, so Polka keeps them"
+        }
+    }
+
+    // MARK: - Image actions
+
+    /// The pictures an image tile's actions work on: the whole selection if `id` is in
+    /// it, otherwise just `id`. Anything that isn't a picture, can't be found, or is
+    /// busy being converted is skipped, and with a `format`, so are pictures already in
+    /// it. In shelf order.
+    func imagesToEdit(from id: ShelfItem.ID, skipping format: ImageFormat? = nil) -> [ShelfItem] {
+        let ids = selection.contains(id) ? selection : [id]
+        return placeItems.filter { item in
+            ids.contains(item.id) && canEditImageNow(item)
+                && (format == nil || ImageConversion.format(of: item) != format)
+        }
+    }
+
+    /// How many selected pictures the image actions would work on, for the menu's
+    /// "Remove Background from 3 Images".
+    var imageSelectionCount: Int {
+        guard !selection.isEmpty else { return 0 }
+        return placeItems.filter { selection.contains($0.id) && canEditImageNow($0) }.count
+    }
+
+    private func canEditImageNow(_ item: ShelfItem) -> Bool {
+        ImageConversion.isImage(item)
+            && !store.missingItemIDs.contains(item.id)
+            && !store.convertingItemIDs.contains(item.id)
+    }
+
+    /// The tile's "Copy Text": the text Vision reads in the picture, or in each picture
+    /// of the selection, a blank line between them, goes on the clipboard as plain
+    /// text. Each picture it came from pulses, as for Copy, since Polka isn't the app
+    /// you're in. A picture with no text says so in the panel.
+    func copyText(from id: ShelfItem.ID, to pasteboard: NSPasteboard = .general) {
+        let images = imagesToEdit(from: id)
+        guard !images.isEmpty else { return }
+        Task {
+            var texts: [String] = []
+            var found: [ShelfItem.ID] = []
+            for image in images {
+                guard let text = try? await ImageWork.recognizedText(at: image.url), !text.isEmpty else { continue }
+                texts.append(text)
+                found.append(image.id)
+            }
+            guard !texts.isEmpty else {
+                notice = images.count == 1 ? "No text found in \(images[0].displayName)"
+                                           : "No text found in these \(images.count) images"
+                return
+            }
+            pasteboard.clearContents()
+            pasteboard.setString(texts.joined(separator: "\n\n"), forType: .string)
+            for id in found {
+                copyPulses[id, default: 0] += 1
+            }
+            Log.drop.info("Copied the text of \(found.count, privacy: .public) of \(images.count, privacy: .public) pictures")
+        }
+    }
+
+    /// The tile's "Remove Background" and "Convert Image": each new picture lands right
+    /// after the one it came from, and the grid scrolls to the first, as for Convert to
+    /// PDF. In a folder from disk, they go next to their pictures there instead.
+    func editImages(from id: ShelfItem.ID, _ action: ImageConverter.Action) {
+        guard let imageConverter else { return }
+        var format: ImageFormat?
+        if case .convert(let target) = action { format = target }
+        let images = imagesToEdit(from: id, skipping: format)
+        guard !images.isEmpty else { return }
+        let onDisk = diskPlace != nil
+        Task {
+            let outcome = onDisk ? await imageConverter.runOnDisk(action, on: images)
+                                 : await imageConverter.run(action, on: images.map(\.id))
+            if let first = outcome.placed.first {
+                loadListing(showing: first)
+            }
+            if let message = Self.imageMessage(for: outcome) {
+                notice = message
+            }
+            let added = Set(outcome.added)
+            guard let first = store.items.first(where: { added.contains($0.id) })?.id else { return }
+            if state == .expanded {
+                itemToShow = first
+            } else {
+                revealWhenOpened(first)
+            }
+        }
+    }
+
+    /// What went wrong matters more than where a file ended up, so it's the one said.
+    static func imageMessage(for outcome: ImageConverter.Outcome) -> String? {
+        switch outcome.failed.count {
+        case 0: break
+        case 1: return "Couldn't make a new picture from \(outcome.failed[0])"
+        default: return "Couldn't make new pictures from \(outcome.failed.count) images"
+        }
+        switch outcome.noSubject.count {
+        case 0: break
+        case 1: return "Couldn't find anything in front of the background in \(outcome.noSubject[0])"
+        default: return "Couldn't find anything in front of the background in \(outcome.noSubject.count) images"
+        }
+        if let folder = outcome.saveFolderName {
+            switch outcome.keptInPolka.count {
+            case 0: break
+            case 1: return "Couldn't save \(outcome.keptInPolka[0]) to \(folder), so Polka keeps it"
+            default: return "Couldn't save \(outcome.keptInPolka.count) pictures to \(folder), so Polka keeps them"
+            }
+            switch outcome.inSaveFolder.count {
+            case 0: return nil
+            case 1: return "Couldn't save \(outcome.inSaveFolder[0]) next to its picture, so it's in \(folder)"
+            default: return "Couldn't save \(outcome.inSaveFolder.count) pictures next to the originals, so they're in \(folder)"
+            }
+        }
+        switch outcome.keptInPolka.count {
+        case 0: return nil
+        case 1: return "Couldn't save \(outcome.keptInPolka[0]) next to its picture, so Polka keeps it"
+        default: return "Couldn't save \(outcome.keptInPolka.count) pictures next to the originals, so Polka keeps them"
         }
     }
 

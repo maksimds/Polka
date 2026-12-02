@@ -93,6 +93,14 @@ Files that Polka makes or receives, such as pictures you paste, photos dragged f
 ### Convert to PDF
 Right-click a document (Word, RTF or plain text) and choose **Convert to PDF**. The PDF is saved next to the original and added to the shelf. Your Mac may ask once if Polka can save to that folder. Click **Allow**.
 
+### Pictures
+Right-click a picture for three more choices. Each works on every selected picture at once, and the original is never changed.
+- **Copy Text from Image** reads the text in the picture, in any language, and puts it on the clipboard, ready to paste.
+- **Remove Background** keeps what's in front, like a person or a product, and saves it as "photo no bg.png" with a see-through background.
+- **Convert Image** saves a copy as JPEG, PNG or HEIC.
+
+New pictures are saved next to the original and added to the shelf right after it.
+
 ### Screenshots
 In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them, and are saved in the same folder as other new files.
 

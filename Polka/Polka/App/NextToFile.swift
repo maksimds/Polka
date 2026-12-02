@@ -35,3 +35,42 @@ enum NextToFile {
         }.value
     }
 }
+
+/// Where a file Polka made from another one (a PDF of a document, a converted image)
+/// ended up.
+enum MadeFilePlacement: Equatable {
+    /// Next to the file it was made from, a file of yours.
+    case nextToSource(URL)
+    /// In the "Save new files to" folder, since the source's folder couldn't be
+    /// written to, or the source only lives in Polka's folder.
+    case inSaveFolder(URL)
+    /// Still in its copy folder, a copy Polka keeps, since neither worked.
+    case keptInPolka(URL)
+}
+
+extension NextToFile {
+    /// Moves `made`, finished in a copy folder of its own, next to `source` under the
+    /// first free name, and deletes the emptied copy folder. A source that only lives
+    /// in Polka's folder has no folder of yours to go next to, so then, and when its
+    /// folder can't be written to, it goes to the save folder; failing that, it stays
+    /// where it is. Also says whether the source lives in Polka, which changes what
+    /// the panel says about it.
+    @MainActor
+    static func place(_ made: URL,
+                      madeFrom source: URL,
+                      copies: ShelfCopies,
+                      saver: FileSaver?,
+                      name: @escaping @Sendable (Int) -> String) async -> (placement: MadeFilePlacement, livesInPolka: Bool) {
+        let livesInPolka = copies.folderName(containing: source.path) != nil
+        if !livesInPolka, let placed = await move(made, into: source.deletingLastPathComponent(), name: name) {
+            if let staging = copies.folderName(containing: made.path) {
+                copies.removeFolder(named: staging)
+            }
+            return (.nextToSource(placed), livesInPolka)
+        }
+        if let saved = await saver?.save(made) {
+            return (.inSaveFolder(saved), livesInPolka)
+        }
+        return (.keptInPolka(made), livesInPolka)
+    }
+}

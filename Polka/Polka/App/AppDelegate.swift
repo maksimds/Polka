@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var copyKeeper: CopyKeeper?
     private var fileSaver: FileSaver?
     private var pdfConverter: PDFConverter?
+    private var imageConverter: ImageConverter?
     private var folderCompressor: FolderCompressor?
     private var linkPreviewFetcher: LinkPreviewFetcher?
     private var screenshotCatcher: ScreenshotCatcher?
@@ -84,6 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await keeper.retireKeptCopies() }
             // PDFs are drawn in a copy folder before they move next to their documents.
             pdfConverter = PDFConverter(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
+            // So are the new pictures Remove Background and Convert Image make.
+            imageConverter = ImageConverter(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
             // A shelf folder's zip is laid out and made in copy folders too.
             folderCompressor = FolderCompressor(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
         }
@@ -105,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                               images: images,
                                               copies: copyKeeper,
                                               converter: pdfConverter,
+                                              imageConverter: imageConverter,
                                               compressor: folderCompressor,
                                               quickLook: quickLook,
                                               itemInfo: itemInfo,
