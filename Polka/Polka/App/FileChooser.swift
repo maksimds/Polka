@@ -15,8 +15,7 @@ final class FileChooser {
     /// Shows the dialog. `add` gets what was chosen, and isn't called on Cancel.
     func choose(then add: @escaping @MainActor ([URL]) -> Void) {
         if let openPanel {
-            NSApp.activate()
-            openPanel.makeKeyAndOrderFront(nil)
+            openPanel.showOverActiveApp()
             return
         }
         focus.rememberFrontmostApp()
@@ -30,7 +29,6 @@ final class FileChooser {
         panel.message = "Choose files or folders to add to the shelf."
         openPanel = panel
 
-        NSApp.activate()
         panel.begin { [weak self] response in
             MainActor.assumeIsolated {
                 self?.openPanel = nil
@@ -40,7 +38,9 @@ final class FileChooser {
                 if !urls.isEmpty { add(urls) }
             }
         }
-        panel.orderFrontRegardless()
+        // Over the app you're in, on its Space, without making Polka the active app,
+        // which would take you to the desktop from a full-screen app.
+        panel.showOverActiveApp()
     }
 
     /// If Settings is open too, it keeps the focus, as after Quick Look.

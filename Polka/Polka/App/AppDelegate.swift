@@ -15,11 +15,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// One switch shared by the menu bar menu and the Settings window, so they always agree.
     private(set) lazy var loginItem = LoginItem()
-    /// Shared by Settings, Quick Look, Share and the Open dialog, the windows that take focus.
+    /// Shared by Settings, Quick Look, Get Info, Share and the Open dialog, the windows that take focus.
     private lazy var focus = FocusReturner()
     private lazy var quickLook = QuickLookController(focus: focus)
     private lazy var share = ShareController(focus: focus)
     private lazy var fileChooser = FileChooser(focus: focus)
+    private lazy var itemInfo = ItemInfoWindowController(focus: focus)
     /// Polka Help and the About window, from Polka's own menu bar.
     private(set) lazy var help = HelpWindowController(focus: focus)
     /// Puts Polka Help's topics in the Help menu's search results.
@@ -105,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                               converter: pdfConverter,
                                               compressor: folderCompressor,
                                               quickLook: quickLook,
+                                              itemInfo: itemInfo,
                                               share: share,
                                               fileChooser: fileChooser,
                                               nearby: nearby,

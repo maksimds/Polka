@@ -10,6 +10,7 @@ final class NotchPanelController {
     private let images: ShelfItemImages
     private let openSettings: @MainActor () -> Void
     private let quickLook: QuickLookController
+    private let itemInfo: ItemInfoWindowController
     private let share: ShareController
     private let fileChooser: FileChooser
     /// Nearby Sharing: offers from other Macs open the panel by themselves.
@@ -103,6 +104,7 @@ final class NotchPanelController {
          converter: PDFConverter?,
          compressor: FolderCompressor? = nil,
          quickLook: QuickLookController,
+         itemInfo: ItemInfoWindowController,
          share: ShareController,
          fileChooser: FileChooser,
          nearby: NearbyService? = nil,
@@ -120,6 +122,7 @@ final class NotchPanelController {
         self.uninstaller = uninstaller
         self.images = images
         self.quickLook = quickLook
+        self.itemInfo = itemInfo
         self.share = share
         self.fileChooser = fileChooser
         self.nearby = nearby
@@ -732,13 +735,12 @@ final class NotchPanelController {
         quickLook.show(files)
     }
 
+    /// Polka's own Info windows, which open over the app you're in.
     private func showInfoForItems(from id: ShelfItem.ID) {
         let files = model.filesToShow(from: id)
         guard !files.isEmpty else { return }
         model.state = .collapsed
-        if !ItemOpener.showInfo(for: files) {
-            model.showNotice("Couldn't open Get Info in Finder")
-        }
+        itemInfo.show(files)
     }
 
     /// The shelf stays open, since the popover points at the tile: like a menu, it

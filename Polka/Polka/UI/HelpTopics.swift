@@ -140,7 +140,7 @@ extension HelpTopic {
             summary: "Open, preview, get info on and share what's on the shelf.",
             blocks: [
                 .heading("Open and preview"),
-                .paragraph("Double-click an item to open it. To peek without opening it, right-click and choose **Quick Look**. **Get Info** shows the same info window as Finder."),
+                .paragraph("Double-click an item to open it. To peek without opening it, right-click and choose **Quick Look**. **Get Info** shows its kind, size, location and dates in an Info window, right over the app you're in."),
                 .heading("Share"),
                 .paragraph("Right-click an item and choose **Share** to send it with AirDrop, Mail, Messages, Notes and more, just like sharing from Finder. Links are shared as their web address, and text as text."),
             ]),
