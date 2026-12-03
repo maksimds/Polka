@@ -1,7 +1,7 @@
 import Foundation
 
-/// An image tile's Remove Background and Convert Image: makes the new picture and puts
-/// it on the shelf right after the one it came from.
+/// An image tile's Remove Background, Convert Image and Enhance Image Quality: makes the
+/// new picture and puts it on the shelf right after the one it came from.
 ///
 /// Like Convert to PDF, the new file goes next to the picture ("photo no bg.png",
 /// "photo.jpg"), so it stays on disk when the tile is removed, under the next number
@@ -15,13 +15,23 @@ final class ImageConverter {
     enum Action: Equatable, Sendable {
         case removeBackground
         case convert(ImageFormat)
+        case enhance(EnhanceScale)
 
         /// The new file's name for a picture called `fileName`.
         func fileName(for fileName: String, attempt: Int = 1) -> String {
             switch self {
             case .removeBackground: return ImageConversion.cutoutName(for: fileName, attempt: attempt)
             case .convert(let format): return ImageConversion.convertedName(for: fileName, format: format, attempt: attempt)
+            case .enhance(let scale): return ImageEnhancing.enhancedName(for: fileName, scale: scale, attempt: attempt)
             }
+        }
+
+        var isEnhance: Bool { scale != nil }
+
+        /// Enhance Image Quality's 2x or 4x.
+        var scale: EnhanceScale? {
+            if case .enhance(let scale) = self { return scale }
+            return nil
         }
     }
 
@@ -33,6 +43,11 @@ final class ImageConverter {
         var failed: [String] = []
         /// Pictures Remove Background found no subject in.
         var noSubject: [String] = []
+        /// Pictures that would come out larger than Enhance Image Quality makes.
+        var tooLarge: [String] = []
+        /// How much Enhance Image Quality was asked to enlarge, for the message; nil
+        /// for the other actions.
+        var enhanceScale: EnhanceScale?
         /// New files Polka keeps in its own folder, since neither the picture's folder
         /// nor the save folder could be written to.
         var keptInPolka: [String] = []
@@ -56,11 +71,12 @@ final class ImageConverter {
     }
 
     /// Works through the pictures one after another. Each tile says "Converting…"
-    /// until its new file is on the shelf; one already busy is skipped.
+    /// ("Enhancing…" for Enhance Image Quality) until its new file is on the shelf; one
+    /// already busy is skipped.
     func run(_ action: Action, on ids: [ShelfItem.ID]) async -> Outcome {
         let ids = ids.filter { !store.convertingItemIDs.contains($0) }
-        ids.forEach { store.setConverting($0, true) }
-        var outcome = Outcome(saveFolderName: saver?.folderName)
+        ids.forEach { store.setConverting($0, true, as: action.isEnhance ? .enhancing : .converting) }
+        var outcome = Outcome(enhanceScale: action.scale, saveFolderName: saver?.folderName)
         for id in ids {
             // Removed from the shelf while it waited: nothing to put it next to.
             if let item = store.items.first(where: { $0.id == id }) {
@@ -76,8 +92,8 @@ final class ImageConverter {
     /// shows it, and no tile is added.
     func runOnDisk(_ action: Action, on items: [ShelfItem]) async -> Outcome {
         let items = items.filter { !store.convertingItemIDs.contains($0.id) }
-        items.forEach { store.setConverting($0.id, true) }
-        var outcome = Outcome(saveFolderName: saver?.folderName)
+        items.forEach { store.setConverting($0.id, true, as: action.isEnhance ? .enhancing : .converting) }
+        var outcome = Outcome(enhanceScale: action.scale, saveFolderName: saver?.folderName)
         for item in items {
             await run(action, on: item, into: &outcome, addsPlacedTile: false)
             store.setConverting(item.id, false)
@@ -102,11 +118,14 @@ final class ImageConverter {
             switch action {
             case .removeBackground: try await ImageWork.removeBackground(from: picture, to: made)
             case .convert(let format): try await ImageWork.convert(picture, to: made, as: format)
+            case .enhance(let scale): try await ImageWork.enhance(picture, to: made, scale: scale)
             }
         } catch {
             copies.removeFolder(named: staging.lastPathComponent)
             if case ImageWork.Failure.noSubject = error {
                 outcome.noSubject.append(item.displayName)
+            } else if case ImageWork.Failure.tooLarge = error {
+                outcome.tooLarge.append(item.displayName)
             } else {
                 Log.storage.error("Couldn't make a picture from another: \(error.logCode, privacy: .public)")
                 outcome.failed.append(item.displayName)

@@ -19,6 +19,8 @@ final class Explorer: ObservableObject {
         /// Part of it couldn't be measured without Full Disk Access, so this is the
         /// least it takes.
         let isPartial: Bool
+        /// For a search result, the folder it's in ("~/Library/Caches").
+        var location: String?
 
         var id: String { entry.id }
     }
@@ -38,6 +40,26 @@ final class Explorer: ObservableObject {
     @Published private(set) var isWorking = false
     /// What the last action did, shown in the path bar until you go elsewhere.
     @Published private(set) var outcome: String?
+
+    // Search: everything in your home folder by name, wherever Explorer is.
+    /// True while the search field is out.
+    @Published private(set) var isSearchOpen = false
+    /// What's typed in it. Each change searches again, a moment after typing stops.
+    @Published var searchQuery = "" {
+        didSet { if searchQuery != oldValue { searchAgain() } }
+    }
+    /// What the search found, biggest first, at most `searchLimit`.
+    @Published private(set) var searchResults: [Row] = []
+    /// How many things match in all.
+    @Published private(set) var searchTotal = 0
+    /// True while the walk through your home folder goes on.
+    @Published private(set) var isIndexing = false
+    /// The names gathered for searching, while the search is open. Let go when it
+    /// closes, since it can take tens of megabytes.
+    private var index: DiskSearchIndex?
+    private var searchTask: Task<Void, Never>?
+    /// The most results listed.
+    static let searchLimit = 200
 
     let home: URL
     private let hasFullDiskAccess: () -> Bool
@@ -74,10 +96,26 @@ final class Explorer: ObservableObject {
         load()
     }
 
+    /// Goes into a folder in the open one, or, for a search result anywhere in your
+    /// home folder, to it, every folder on the way in the path bar. Either ends a
+    /// search.
     func open(_ url: URL) {
         guard !isWorking else { return }
         question = nil
-        trail.append(url)
+        if isSearchOpen {
+            closeSearch()
+        }
+        if url.deletingLastPathComponent().path == folder.path {
+            trail.append(url)
+        } else {
+            guard Self.isInside(url.path, home.path) else { return }
+            var path = home
+            trail = [home]
+            for part in url.path.dropFirst(home.path.count).split(separator: "/") {
+                path = path.appendingPathComponent(String(part), isDirectory: true)
+                trail.append(path)
+            }
+        }
         outcome = nil
         load()
     }
@@ -225,7 +263,7 @@ final class Explorer: ObservableObject {
 
     func askToMoveToTrash(_ url: URL) {
         guard !isWorking, canMoveToTrash(url) else { return }
-        let bytes = rows.first { $0.entry.id == url.path }?.bytes
+        let bytes = (rows + searchResults).first { $0.entry.id == url.path }?.bytes
         question = .moveToTrash(url, bytes: bytes)
     }
 
@@ -264,15 +302,116 @@ final class Explorer: ObservableObject {
         }
     }
 
-    /// Something left: out of the list, and its room out of every folder holding it.
+    /// Something left: out of the list and the search, and its room out of every
+    /// folder holding it, up to your home folder.
     private func removed(_ url: URL, bytes: Int64) {
         let path = url.path
         entries.removeAll { $0.id == path }
+        searchResults.removeAll { $0.id == path }
+        if searchTotal > 0 { searchTotal -= 1 }
+        index?.remove(path: path)
         sizes = sizes.filter { !Self.isInside($0.key, path) }
         partial = partial.filter { !Self.isInside($0, path) }
-        for holder in trail where sizes[holder.path] != nil {
-            sizes[holder.path, default: 0] -= bytes
+        var holder = (path as NSString).deletingLastPathComponent
+        while Self.isInside(holder, home.path) {
+            if sizes[holder] != nil {
+                sizes[holder, default: 0] -= bytes
+            }
+            guard holder != home.path else { break }
+            holder = (holder as NSString).deletingLastPathComponent
         }
+    }
+
+    /// Whether a row is still listed, in the folder or the search.
+    func isListed(_ id: String) -> Bool {
+        entries.contains { $0.id == id } || searchResults.contains { $0.id == id }
+    }
+
+    // MARK: - Search
+
+    /// The magnifier: the field comes out, and the walk through your home folder
+    /// starts, unless it's still there from before.
+    func openSearch() {
+        guard !isSearchOpen else { return }
+        isSearchOpen = true
+        guard index == nil else { return }
+        let index = DiskSearchIndex(root: home)
+        self.index = index
+        isIndexing = true
+        let skip = skipRule()
+        Task { [weak self] in
+            await Task.detached(priority: .userInitiated) {
+                index.build(skipping: skip)
+            }.value
+            guard let self, self.index === index else { return }
+            self.isIndexing = false
+            Log.clean.info("Explorer's search went through \(index.count, privacy: .public) items")
+            self.searchAgain(after: .zero)
+        }
+    }
+
+    /// Esc, the field's ×, or leaving Explorer: the field goes, with what it found,
+    /// and so do the names gathered for it.
+    func closeSearch() {
+        guard isSearchOpen else { return }
+        isSearchOpen = false
+        searchTask?.cancel()
+        searchTask = nil
+        index?.cancel()
+        index = nil
+        isIndexing = false
+        searchQuery = ""
+        searchResults = []
+        searchTotal = 0
+    }
+
+    /// Searches for what's typed a moment after typing stops, then again every so
+    /// often while the walk goes on, so results come in as it finds them.
+    private func searchAgain(after delay: Duration = .milliseconds(150)) {
+        searchTask?.cancel()
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSearchOpen, !query.isEmpty, let index else {
+            searchTask = nil
+            searchResults = []
+            searchTotal = 0
+            return
+        }
+        let limit = Self.searchLimit
+        searchTask = Task { [weak self] in
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            while !Task.isCancelled {
+                let found = await Task.detached(priority: .userInitiated) {
+                    index.search(query, limit: limit)
+                }.value
+                guard !Task.isCancelled, let self else { return }
+                self.show(found)
+                if index.isComplete { return }
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+        }
+    }
+
+    private func show(_ found: DiskSearchIndex.Found) {
+        searchTotal = found.total
+        searchResults = found.matches.map { match in
+            let entry = DiskUsageEntry(url: match.url, isFolder: match.isFolder,
+                                       needsMeasuring: match.bytes == nil, fileBytes: match.bytes ?? 0)
+            // A folder Explorer has measured already has its exact size.
+            let bytes = match.isFolder ? (sizes[match.path] ?? match.bytes) : match.bytes
+            return Row(entry: entry, bytes: bytes,
+                       isPartial: match.isPartial || partial.contains(match.path),
+                       location: location(of: match.url))
+        }
+    }
+
+    /// "~/Library/Caches" for something in your Library's Caches, "~" for your home
+    /// folder itself.
+    private func location(of url: URL) -> String {
+        let folder = url.deletingLastPathComponent().path
+        guard Self.isInside(folder, home.path) else { return folder }
+        return "~" + folder.dropFirst(home.path.count)
     }
 
     // MARK: - System Settings

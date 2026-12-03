@@ -11,6 +11,8 @@ struct ShelfItemTile: View {
     let isAvailable: Bool
     /// True while Polka is making a PDF of the document.
     let isConverting: Bool
+    /// While converting, what Polka is doing to the file, which the type line names.
+    var convertingWork: ShelfStore.ConvertingWork = .converting
     let isSelected: Bool
     /// True while the tile is being moved, or has just been dropped and its picture
     /// is still gliding into place. It shows as an empty gap.
@@ -83,6 +85,12 @@ struct ShelfItemTile: View {
     /// "Remove Background", or "Convert Image" > a format, the same way. Nil when
     /// Polka has nowhere to make files.
     var onEditImage: (@MainActor (ImageConverter.Action) -> Void)?
+    /// How many selected files "Reduce File Size" would work on, for "Reduce 3 Files".
+    var reducibleSelectionCount = 0
+    /// "Reduce File Size", on a picture, PDF, video or audio file: this one, or every
+    /// such file in the selection if this one is in it. Nil when Polka has nowhere to
+    /// make files.
+    var onReduceFile: (@MainActor () -> Void)?
     /// How many selected tiles "Copy" would copy, for the menu's "Copy 3 Items".
     let copyableSelectionCount: Int
     /// Counts this tile's copies; each new one pulses its picture once.
@@ -162,7 +170,13 @@ struct ShelfItemTile: View {
         if item.isShelfFolder {
             return isCompressing ? "Compressing…" : Self.folderLine(count: folderItemCount)
         }
-        if isConverting { return "Converting…" }
+        if isConverting {
+            switch convertingWork {
+            case .converting: return "Converting…"
+            case .enhancing: return "Enhancing…"
+            case .reducing: return "Reducing…"
+            }
+        }
         if isCompressing { return "Compressing…" }
         if let sendingLabel { return sendingLabel }
         guard isAvailable else { return "Unavailable" }
@@ -252,6 +266,7 @@ struct ShelfItemTile: View {
         entries.append(TileDragView.MenuEntry(title: item.isPinned ? "Unpin" : "Pin",
                                               action: onTogglePinned))
         entries += imageEntries
+        entries += reduceEntries(isFree: isAvailable && !isConverting)
         if let onConvertToPDF, PDFConversion.canConvert(item) {
             let convertCount = isSelected ? max(convertibleSelectionCount, 1) : 1
             entries.append(TileDragView.MenuEntry(title: convertCount > 1 ? "Convert \(convertCount) Items to PDF"
@@ -323,6 +338,7 @@ struct ShelfItemTile: View {
                                               startsGroup: true,
                                               action: onAddToShelf))
         entries += imageEntries
+        entries += reduceEntries(isFree: !isConverting)
         if let onConvertToPDF, PDFConversion.canConvert(item) {
             let convertCount = isSelected ? max(convertibleSelectionCount, 1) : 1
             entries.append(TileDragView.MenuEntry(title: convertCount > 1 ? "Convert \(convertCount) Items to PDF"
@@ -336,10 +352,11 @@ struct ShelfItemTile: View {
 
     /// A picture's own group, set apart like Convert to PDF, since each makes something
     /// new rather than changing the picture: "Copy Text" (what Vision reads, onto the
-    /// clipboard), "Remove Background" (a see-through PNG next to it), and "Convert
-    /// Image", a submenu of the formats this Mac writes, Finder's JPEG, PNG and HEIC,
-    /// the picture's own greyed out. Each acts on every picture in the selection if
-    /// this one is in it, and says how many.
+    /// clipboard), "Remove Background" (a see-through PNG next to it), "Enhance Image
+    /// Quality", a submenu of 2x and 4x, and "Convert Image", a submenu of the formats
+    /// this Mac writes, Finder's JPEG, PNG and HEIC, the picture's own greyed out. Each acts on every picture in the selection if this one is in it, and says
+    /// how many. 4x isn't greyed out for a picture too large for it: choosing it says
+    /// why, as Pin does for a sixth tile.
     private var imageEntries: [TileDragView.MenuEntry] {
         guard ImageConversion.isImage(item), let onCopyText else { return [] }
         let count = isSelected ? max(imageSelectionCount, 1) : 1
@@ -366,8 +383,31 @@ struct ShelfItemTile: View {
                 }
             }
         }
+        var enhance = TileDragView.MenuEntry(title: count > 1 ? "Enhance \(count) Images" : "Enhance Image Quality",
+                                             isEnabled: isFree,
+                                             action: {})
+        enhance.submenu = {
+            EnhanceScale.allCases.map { scale in
+                TileDragView.MenuEntry(title: scale.title) { onEditImage(.enhance(scale)) }
+            }
+        }
+        entries.append(enhance)
         entries.append(convert)
         return entries
+    }
+
+    /// "Reduce File Size" for a picture, PDF, video or audio file: a smaller copy next
+    /// to it. A picture has it last in its own group, after Convert Image; anything
+    /// else gets a group of its own. Acts on every such file in the selection if this
+    /// one is in it, and says how many.
+    private func reduceEntries(isFree: Bool) -> [TileDragView.MenuEntry] {
+        guard let onReduceFile, FileReduction.kind(of: item) != nil else { return [] }
+        let count = isSelected ? max(reducibleSelectionCount, 1) : 1
+        let isInImageGroup = ImageConversion.isImage(item) && onCopyText != nil
+        return [TileDragView.MenuEntry(title: count > 1 ? "Reduce \(count) Files" : "Reduce File Size",
+                                       isEnabled: isFree,
+                                       startsGroup: !isInImageGroup,
+                                       action: onReduceFile)]
     }
 
     /// A shelf folder's menu (FR-26): "Open", which double-click does too, "Rename" for

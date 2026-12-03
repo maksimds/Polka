@@ -5,7 +5,8 @@ import ImageIO
 import UniformTypeIdentifiers
 import Vision
 
-/// The work behind an image tile's Copy Text, Remove Background and Convert Image:
+/// The work behind an image tile's Copy Text, Remove Background and Convert Image
+/// (Enhance Image Quality is in `ImageWork+Enhance.swift`):
 /// Vision reads the text and finds the subject, ImageIO writes the new files. All of
 /// it runs off the main thread, since a large photo takes a moment. The picture
 /// itself is only ever read.
@@ -17,6 +18,8 @@ enum ImageWork {
         case noSubject
         /// The new file couldn't be written.
         case unwritable
+        /// Enhanced this much, the picture would be larger than Polka makes.
+        case tooLarge
     }
 
     // MARK: - Copy Text
@@ -99,7 +102,7 @@ enum ImageWork {
 
     /// The picture at full size, turned the way it's meant to be seen (a phone photo's
     /// orientation tag applied), which Vision needs to find text and subjects upright.
-    private static func orientedImage(at url: URL) throws -> CGImage {
+    static func orientedImage(at url: URL) throws -> CGImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetCount(source) > 0 else { throw Failure.unreadable }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
@@ -120,12 +123,40 @@ enum ImageWork {
 
     /// The picture's dots per inch, so a cutout of a Retina screenshot opens at the
     /// same size in Preview.
-    private static func resolution(of url: URL) -> [CFString: Any] {
+    static func resolution(of url: URL) -> [CFString: Any] {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
             return [:]
         }
         return properties.filter { $0.key == kCGImagePropertyDPIWidth || $0.key == kCGImagePropertyDPIHeight }
+    }
+
+    /// The picture's own metadata (when and where it was taken, the camera), for a new
+    /// picture drawn upright from it: without its orientation or its
+    /// old size. JPEG and HEIC at `quality`, 90% by default, as Convert Image saves.
+    /// Shared by Enhance Image Quality and Reduce File Size.
+    static func uprightProperties(from url: URL, format: ImageFormat, quality: Double = 0.9) -> [CFString: Any] {
+        var kept: [CFString: Any] = [kCGImagePropertyOrientation: 1]
+        if format != .png {
+            kept[kCGImageDestinationLossyCompressionQuality] = quality
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return kept
+        }
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
+            kept[key] = properties[key]
+        }
+        if var exif = kept[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            exif[kCGImagePropertyExifPixelXDimension] = nil
+            exif[kCGImagePropertyExifPixelYDimension] = nil
+            kept[kCGImagePropertyExifDictionary] = exif
+        }
+        if var tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff[kCGImagePropertyTIFFOrientation] = 1
+            kept[kCGImagePropertyTIFFDictionary] = tiff
+        }
+        return kept
     }
 
     private static func write(_ image: CGImage, to url: URL, as format: ImageFormat,

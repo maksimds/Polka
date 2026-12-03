@@ -101,6 +101,7 @@ final class NotchPanelController {
          copies: CopyKeeper?,
          converter: PDFConverter?,
          imageConverter: ImageConverter? = nil,
+         fileReducer: FileReducer? = nil,
          compressor: FolderCompressor? = nil,
          quickLook: QuickLookController,
          itemInfo: ItemInfoWindowController,
@@ -129,7 +130,8 @@ final class NotchPanelController {
         self.openSettings = openSettings
         dragSource = ShelfDragSource(images: images)
         model = NotchViewModel(store: store, copies: copies, converter: converter,
-                               imageConverter: imageConverter, compressor: compressor)
+                               imageConverter: imageConverter, fileReducer: fileReducer,
+                               compressor: compressor)
     }
 
     func start() {
@@ -215,11 +217,11 @@ final class NotchPanelController {
             .removeDuplicates()
             .sink { [weak self] state in self?.apply(state) }
             .store(in: &cancellables)
-        // The two times the panel takes the keys: the link field, and a tile's name
-        // being edited. `@Published` reports a change before it's made, so this works
-        // from the values it's handed rather than reading the model.
-        model.$state.combineLatest(model.$renamingItemID)
-            .map { state, renaming in state == .addingLink || renaming != nil }
+        // The times the panel takes the keys: the link field, a tile's name being
+        // edited, and Clean's search field. `@Published` reports a change before it's
+        // made, so this works from the values it's handed rather than reading the model.
+        model.$state.combineLatest(model.$renamingItemID, model.$isTypingInSearch)
+            .map { state, renaming, searching in state == .addingLink || renaming != nil || searching }
             .removeDuplicates()
             .sink { [weak self] needsKeyboard in
                 if needsKeyboard {
@@ -233,8 +235,15 @@ final class NotchPanelController {
             .map { $0 != nil }
             .removeDuplicates()
             .sink { [weak self, weak panel] renaming in
-                panel?.endsEditingOnClickElsewhere = renaming
+                panel?.endsEditingOnClickElsewhere = renaming || self?.model.isTypingInSearch == true
                 if !renaming { self?.showNextOfferSoon() }
+            }
+            .store(in: &cancellables)
+        // A click elsewhere in the panel ends typing in a search too, keeping it.
+        model.$isTypingInSearch
+            .removeDuplicates()
+            .sink { [weak self, weak panel] searching in
+                panel?.endsEditingOnClickElsewhere = searching || self?.model.renamingItemID != nil
             }
             .store(in: &cancellables)
         // Cmd-V and Cmd-C go off the moment the shelf closes or the panel takes the keys, and
@@ -637,6 +646,10 @@ final class NotchPanelController {
             // Ending the edit is what hands the typed name to the tile.
             panel.makeFirstResponder(nil)
             model.state = afterwards
+        } else if model.isTypingInSearch {
+            panel.makeFirstResponder(nil)
+            model.isTypingInSearch = false
+            model.state = afterwards
         }
     }
 
@@ -687,6 +700,10 @@ final class NotchPanelController {
             commands.editImage = { [weak self] id, action in self?.model.editImages(from: id, action) }
         }
         commands.imageSelectionCount = { [weak self] in self?.model.imageSelectionCount ?? 0 }
+        if model.canReduceFiles {
+            commands.reduceFile = { [weak self] id in self?.model.reduceFiles(from: id) }
+        }
+        commands.reducibleSelectionCount = { [weak self] in self?.model.reducibleSelectionCount ?? 0 }
         return commands
     }
 
@@ -797,14 +814,15 @@ final class NotchPanelController {
                 cancelHover()
             }
         case .expanded:
-            if model.renamingItemID != nil || isMenuOpen || share.isSharing || isSettingsOpen
-                || isCleanHoldingOpen {
+            if model.renamingItemID != nil || model.isTypingInSearch || isMenuOpen || share.isSharing
+                || isSettingsOpen || isCleanHoldingOpen {
                 // The shelf stays open while you type a name, wherever the pointer
                 // goes, as the link field does. Return, Esc or a click ends it.
                 // Likewise while a menu is open: choosing or dismissing it ends that,
                 // and the next move away collapses the shelf as usual. And while the
                 // share popover, or the service picked from it, is up, or Settings.
-                // And while Clean asks something or is moving things to the Trash.
+                // And while Clean asks something or is moving things to the Trash, or
+                // you type in its search.
                 cancelDelayedCollapse()
             } else if isPointerNearPanel(geometry) {
                 cancelDelayedCollapse()

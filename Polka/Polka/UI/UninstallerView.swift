@@ -8,6 +8,10 @@ import SwiftUI
 struct UninstallerView: View {
     @ObservedObject var uninstaller: Uninstaller
     let actions: ExplorerActions
+    /// Typing in the search field, which needs the panel to take the keys.
+    let typing: CleanTyping
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let rowHeight: CGFloat = 26
 
@@ -29,24 +33,33 @@ struct UninstallerView: View {
         .overlay { questionCard }
         .animation(.easeOut(duration: 0.15), value: uninstaller.question)
         .onAppear { uninstaller.scanIfStale() }
+        // Leaving the Uninstaller for another tab, or the panel closing, ends a search.
+        .onDisappear { closeSearch() }
+    }
+
+    private func closeSearch() {
+        uninstaller.closeSearch()
+        typing.set(false)
+    }
+
+    /// The search field shows on the list, not on an app's page, where its query waits.
+    private var isSearchShown: Bool {
+        uninstaller.isSearchOpen && uninstaller.openApp == nil
+    }
+
+    private var isFiltering: Bool {
+        isSearchShown && !uninstaller.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     // MARK: - Top line
 
     /// "Apps", or "Apps › Figma" on an app's page, "Apps" being the way back; then
-    /// what's going on, and Scan Again.
+    /// what's going on, the search, and Scan Again. The search's magnifier stretches
+    /// out into its field to the left, as in Explorer.
     private var topBar: some View {
         HStack(spacing: 6) {
-            HStack(spacing: 4) {
-                crumb("Apps", isLast: uninstaller.openApp == nil) { uninstaller.backToList() }
-                if let app = uninstaller.openApp {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.35))
-                    crumb(app.name, isLast: true) {}
-                }
-            }
-            .layoutPriority(1)
+            path
+                .layoutPriority(1)
             Spacer(minLength: 6)
             status
             if uninstaller.needsAppManagement {
@@ -54,13 +67,38 @@ struct UninstallerView: View {
                     .help("Open App Management in System Settings, where Polka can be allowed to delete apps")
             }
             if uninstaller.openApp == nil {
-                CleanGlassButton(symbol: "arrow.clockwise", label: "Scan Again", isSmall: true,
-                                 isEnabled: uninstaller.phase != .scanning && !uninstaller.isWorking) {
-                    uninstaller.scan()
+                HStack(spacing: Glass.headerSymbolSpacing) {
+                    CleanSearchField(isOpen: isSearchShown, text: $uninstaller.searchQuery,
+                                     prompt: "Search Apps", help: "Search your apps", typing: typing,
+                                     onOpen: {
+                                         uninstaller.openSearch()
+                                         typing.set(true)
+                                     },
+                                     onClose: closeSearch)
+                    CleanGlassSymbolButton(symbol: "arrow.clockwise", label: "Scan Again", isSmall: true,
+                                           isEnabled: uninstaller.phase != .scanning && !uninstaller.isWorking) {
+                        uninstaller.scan()
+                    }
                 }
+                .padding(.leading, CleanView.symbolLeadingGap)
+                .transition(.opacity)
             }
         }
         .frame(height: 20)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.25), value: isSearchShown)
+    }
+
+    /// "Apps", or "Apps › Figma" on an app's page.
+    private var path: some View {
+        HStack(spacing: 4) {
+            crumb("Apps", isLast: uninstaller.openApp == nil) { uninstaller.backToList() }
+            if let app = uninstaller.openApp {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.35))
+                crumb(app.name, isLast: true) {}
+            }
+        }
     }
 
     private func crumb(_ title: String, isLast: Bool, action: @escaping @MainActor () -> Void) -> some View {
@@ -97,6 +135,9 @@ struct UninstallerView: View {
                         CleanSpinner()
                         Text("Measuring…")
                     }
+                } else if isFiltering {
+                    Text("\(uninstaller.shownRows.count) of \(uninstaller.apps.count) apps")
+                        .monospacedDigit()
                 } else if !uninstaller.apps.isEmpty {
                     Text(listSummary)
                         .monospacedDigit()
@@ -133,13 +174,23 @@ struct UninstallerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if isFiltering, uninstaller.shownRows.isEmpty {
+            Text("No apps are called that")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.55))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            let rows = isSearchShown ? uninstaller.shownRows : uninstaller.rows
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    ForEach(uninstaller.rows) { app in
+                    ForEach(rows) { app in
                         UninstallerAppRow(app: app, uninstaller: uninstaller, actions: actions)
+                            .transition(.opacity)
                     }
                 }
+                // Apps not matching fade, and the rest slide together, as tiles do.
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.28),
+                           value: rows.map(\.id))
             }
             .opacity(uninstaller.isWorking ? 0.5 : 1)
             .allowsHitTesting(!uninstaller.isWorking)

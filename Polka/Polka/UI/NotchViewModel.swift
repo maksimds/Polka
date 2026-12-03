@@ -54,6 +54,10 @@ final class NotchViewModel: ObservableObject {
             if state != .expanded, renamingItemID != nil {
                 renamingItemID = nil
             }
+            // Typing in Clean's search only happens on the open panel too.
+            if state != .expanded, isTypingInSearch {
+                isTypingInSearch = false
+            }
             if state != .dropReady, dropZoneFolderID != nil {
                 dropZoneFolderID = nil
             }
@@ -92,6 +96,10 @@ final class NotchViewModel: ObservableObject {
     /// The tile whose name is being edited ("Rename"). The panel takes the keys while
     /// it's set, as it does for the link field.
     @Published private(set) var renamingItemID: ShelfItem.ID?
+    /// True while you type in the search field of Clean's Explorer or Uninstaller. The
+    /// panel takes the keys meanwhile, as for the link field; Return, Esc or a click
+    /// elsewhere ends it, and the search stays.
+    @Published var isTypingInSearch = false
     /// What the field being edited changes: the label, the file, or the address.
     @Published private(set) var renameKind: RenameKind = .label
     /// Where a Shift-click range starts: the last item clicked without Shift.
@@ -197,6 +205,8 @@ final class NotchViewModel: ObservableObject {
     private let converter: PDFConverter?
     /// Remove Background and Convert Image; nil when Polka has nowhere to make files.
     private let imageConverter: ImageConverter?
+    /// Reduce File Size; nil when Polka has nowhere to make files.
+    private let fileReducer: FileReducer?
     /// Nil when Polka has no folder of its own to make zips in.
     private let compressor: FolderCompressor?
     /// Remembers a "Sort By" choice for the next launch.
@@ -214,6 +224,7 @@ final class NotchViewModel: ObservableObject {
          copies: CopyKeeper? = nil,
          converter: PDFConverter? = nil,
          imageConverter: ImageConverter? = nil,
+         fileReducer: FileReducer? = nil,
          compressor: FolderCompressor? = nil,
          saveSort: @escaping (ShelfSort) -> Void = { ShelfSettings().shelfSort = $0 },
          diskSort: ShelfSort = ShelfSettings().diskFolderSort,
@@ -223,6 +234,7 @@ final class NotchViewModel: ObservableObject {
         self.copies = copies
         self.converter = converter
         self.imageConverter = imageConverter
+        self.fileReducer = fileReducer
         self.compressor = compressor
         self.saveSort = saveSort
         self.diskSort = diskSort
@@ -236,6 +248,10 @@ final class NotchViewModel: ObservableObject {
 
     var canEditImages: Bool {
         imageConverter != nil
+    }
+
+    var canReduceFiles: Bool {
+        fileReducer != nil
     }
 
     var canCompress: Bool {
@@ -913,7 +929,8 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    /// The tile's "Remove Background" and "Convert Image": each new picture lands right
+    /// The tile's "Remove Background", "Convert Image" and "Enhance Image Quality": each
+    /// new picture lands right
     /// after the one it came from, and the grid scrolls to the first, as for Convert to
     /// PDF. In a folder from disk, they go next to their pictures there instead.
     func editImages(from id: ShelfItem.ID, _ action: ImageConverter.Action) {
@@ -949,6 +966,14 @@ final class NotchViewModel: ObservableObject {
         case 1: return "Couldn't make a new picture from \(outcome.failed[0])"
         default: return "Couldn't make new pictures from \(outcome.failed.count) images"
         }
+        if let scale = outcome.enhanceScale {
+            let suggestion = scale == .quadruple ? " Try 2x." : ""
+            switch outcome.tooLarge.count {
+            case 0: break
+            case 1: return "\(outcome.tooLarge[0]) is too large to enhance \(scale.title).\(suggestion)"
+            default: return "\(outcome.tooLarge.count) images are too large to enhance \(scale.title).\(suggestion)"
+            }
+        }
         switch outcome.noSubject.count {
         case 0: break
         case 1: return "Couldn't find anything in front of the background in \(outcome.noSubject[0])"
@@ -971,6 +996,100 @@ final class NotchViewModel: ObservableObject {
         case 1: return "Couldn't save \(outcome.keptInPolka[0]) next to its picture, so Polka keeps it"
         default: return "Couldn't save \(outcome.keptInPolka.count) pictures next to the originals, so Polka keeps them"
         }
+    }
+
+    // MARK: - Reduce File Size
+
+    /// The files Reduce File Size works on: the whole selection if `id` is in it,
+    /// otherwise just `id`. Anything Polka can't make smaller, can't find, or is busy
+    /// converting is skipped. In shelf order.
+    func filesToReduce(from id: ShelfItem.ID) -> [ShelfItem] {
+        let ids = selection.contains(id) ? selection : [id]
+        return placeItems.filter { ids.contains($0.id) && canReduceNow($0) }
+    }
+
+    /// How many selected files Reduce File Size would work on, for "Reduce 3 Files".
+    var reducibleSelectionCount: Int {
+        guard !selection.isEmpty else { return 0 }
+        return placeItems.filter { selection.contains($0.id) && canReduceNow($0) }.count
+    }
+
+    private func canReduceNow(_ item: ShelfItem) -> Bool {
+        FileReduction.kind(of: item) != nil
+            && !store.missingItemIDs.contains(item.id)
+            && !store.convertingItemIDs.contains(item.id)
+    }
+
+    /// The tile's "Reduce File Size": each smaller copy lands right after its original,
+    /// and the grid scrolls to the first, as for Convert to PDF. In a folder from disk,
+    /// they go next to the originals there instead. The panel says how much was saved.
+    func reduceFiles(from id: ShelfItem.ID) {
+        guard let fileReducer else { return }
+        let files = filesToReduce(from: id)
+        guard !files.isEmpty else { return }
+        let onDisk = diskPlace != nil
+        Task {
+            let outcome = onDisk ? await fileReducer.runOnDisk(on: files)
+                                 : await fileReducer.run(on: files.map(\.id))
+            if let first = outcome.placed.first {
+                loadListing(showing: first)
+            }
+            if let message = Self.reduceMessage(for: outcome) {
+                notice = message
+            }
+            let added = Set(outcome.added)
+            guard let first = store.items.first(where: { added.contains($0.id) })?.id else { return }
+            if state == .expanded {
+                itemToShow = first
+            } else {
+                revealWhenOpened(first)
+            }
+        }
+    }
+
+    /// What went wrong matters most, then where a copy ended up if not next to its
+    /// original, then how much was saved, which is what the action is for.
+    static func reduceMessage(for outcome: FileReducer.Outcome) -> String? {
+        switch outcome.failed.count {
+        case 0: break
+        case 1: return "Couldn't make a smaller copy of \(outcome.failed[0])"
+        default: return "Couldn't make smaller copies of \(outcome.failed.count) files"
+        }
+        if outcome.reducedCount == 0 {
+            switch outcome.notSmaller.count {
+            case 0: return nil
+            case 1: return "\(outcome.notSmaller[0]) is already as small as Polka can make it"
+            default: return "These \(outcome.notSmaller.count) files are already as small as Polka can make them"
+            }
+        }
+        if let folder = outcome.saveFolderName {
+            switch outcome.keptInPolka.count {
+            case 0: break
+            case 1: return "Couldn't save \(outcome.keptInPolka[0]) to \(folder), so Polka keeps it"
+            default: return "Couldn't save \(outcome.keptInPolka.count) files to \(folder), so Polka keeps them"
+            }
+            switch outcome.inSaveFolder.count {
+            case 0: break
+            case 1: return "Couldn't save \(outcome.inSaveFolder[0]) next to its original, so it's in \(folder)"
+            default: return "Couldn't save \(outcome.inSaveFolder.count) files next to the originals, so they're in \(folder)"
+            }
+        } else {
+            switch outcome.keptInPolka.count {
+            case 0: break
+            case 1: return "Couldn't save \(outcome.keptInPolka[0]) next to its original, so Polka keeps it"
+            default: return "Couldn't save \(outcome.keptInPolka.count) files next to the originals, so Polka keeps them"
+            }
+        }
+        var message = FileReduction.savedText(original: outcome.originalBytes, reduced: outcome.reducedBytes)
+        if outcome.reducedCount > 1 {
+            message += " on \(outcome.reducedCount) files"
+        }
+        switch outcome.notSmaller.count {
+        case 0: break
+        case 1: message += ". \(outcome.notSmaller[0]) was already as small as it gets"
+        default: message += ". \(outcome.notSmaller.count) files were already as small as they get"
+        }
+        return message
     }
 
     // MARK: - Renaming

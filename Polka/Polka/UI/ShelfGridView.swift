@@ -42,6 +42,12 @@ struct ShelfItemCommands {
     /// How many selected pictures the image actions would work on, for "Remove
     /// Background from 3 Images".
     var imageSelectionCount: @MainActor () -> Int = { 0 }
+    /// Right-click > Reduce File Size on a picture, PDF, video or audio file: the tile,
+    /// or every such file in the selection if the tile is in it. Nil when Polka has
+    /// nowhere to make files, which leaves it out.
+    var reduceFile: (@MainActor (ShelfItem.ID) -> Void)?
+    /// How many selected files Reduce File Size would work on, for "Reduce 3 Files".
+    var reducibleSelectionCount: @MainActor () -> Int = { 0 }
 }
 
 /// One line in the Send To submenu: a Mac nearby, or a note that can't be chosen,
@@ -104,6 +110,8 @@ struct ShelfGridView: View {
     let isActive: Bool
     let missingItemIDs: Set<ShelfItem.ID>
     let convertingItemIDs: Set<ShelfItem.ID>
+    /// What each of those is going through ("Enhancing…", "Reducing…").
+    var convertingWork: [ShelfItem.ID: ShelfStore.ConvertingWork] = [:]
     /// How a Send To is going, for the sending tiles' detail lines.
     var sendingLabels: [ShelfItem.ID: String] = [:]
     /// Tiles in a Send To that hasn't finished, which offer Stop Sending instead.
@@ -311,6 +319,7 @@ struct ShelfGridView: View {
         ShelfItemTile(item: item,
                       isAvailable: !missingItemIDs.contains(item.id),
                       isConverting: convertingItemIDs.contains(item.id),
+                      convertingWork: convertingWork[item.id] ?? .converting,
                       isSelected: selection.contains(item.id),
                       isLifted: hiddenItemIDs.contains(item.id),
                       folderItemCount: folderItemCounts[item.id] ?? 0,
@@ -342,6 +351,8 @@ struct ShelfGridView: View {
                       imageSelectionCount: commands.imageSelectionCount(),
                       onCopyText: commands.copyText.map { copyText in { copyText(item.id) } },
                       onEditImage: commands.editImage.map { edit in { edit(item.id, $0) } },
+                      reducibleSelectionCount: commands.reducibleSelectionCount(),
+                      onReduceFile: commands.reduceFile.map { reduce in { reduce(item.id) } },
                       copyableSelectionCount: copyableSelectionCount,
                       copyPulses: copyPulses[item.id] ?? 0,
                       onCopy: { commands.copy(item.id) },

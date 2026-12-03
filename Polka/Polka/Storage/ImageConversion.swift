@@ -55,7 +55,13 @@ enum ImageConversion {
     /// The format a picture is in already, if it's one Convert Image offers. A HEIF
     /// file counts as HEIC.
     static func format(of item: ShelfItem) -> ImageFormat? {
-        guard let type = type(of: item) else { return nil }
+        format(ofExtension: item.url.pathExtension)
+    }
+
+    /// The same for a file's extension ("jpg", "HEIC").
+    static func format(ofExtension fileExtension: String) -> ImageFormat? {
+        guard !fileExtension.isEmpty, let type = UTType(filenameExtension: fileExtension),
+              type.conforms(to: .image) else { return nil }
         if type.conforms(to: .jpeg) { return .jpeg }
         if type.conforms(to: .png) { return .png }
         if type.conforms(to: .heic) || type.conforms(to: .heif) { return .heic }

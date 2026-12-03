@@ -29,6 +29,9 @@ struct HelpTests {
     @Test func searchFindsWordsAnywhereInATopic() {
         #expect(HelpTopic.search("airdrop").map(\.id).contains("nearby"))
         #expect(HelpTopic.search("PDF").map(\.id).contains("files"))
+        #expect(HelpTopic.search("remove background").map(\.id).first == "images")
+        #expect(HelpTopic.search("image").map(\.id).first == "images")
+        #expect(HelpTopic.search("enhance").map(\.id).first == "images")
         // Bold Markdown doesn't get in the way.
         #expect(HelpTopic.search("rename label").map(\.id).contains("rename"))
         #expect(HelpTopic.search("empty trash").map(\.id).first == "clean")
@@ -59,11 +62,14 @@ struct HelpTests {
 
     @Test @MainActor func theAboutCreditsLinkToGitHub() {
         let credits = HelpWindowController.credits
-        var link: Any?
+        var links: [URL] = []
         credits.enumerateAttribute(.link, in: NSRange(location: 0, length: credits.length)) { value, _, _ in
-            if let value { link = value }
+            if let url = value as? URL { links.append(url) }
         }
-        #expect(link as? URL == PolkaLinks.repository)
+        #expect(links == [PolkaLinks.repository, PolkaLinks.realESRGANLicense])
         #expect(credits.string.contains("Polka on GitHub"))
+        // Real-ESRGAN's notice, which its license asks for.
+        #expect(credits.string.contains("Xintao Wang"))
+        #expect(Bundle.main.url(forResource: "Real-ESRGAN LICENSE", withExtension: "txt") != nil)
     }
 }

@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var fileSaver: FileSaver?
     private var pdfConverter: PDFConverter?
     private var imageConverter: ImageConverter?
+    private var fileReducer: FileReducer?
     private var folderCompressor: FolderCompressor?
     private var linkPreviewFetcher: LinkPreviewFetcher?
     private var screenshotCatcher: ScreenshotCatcher?
@@ -87,6 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pdfConverter = PDFConverter(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
             // So are the new pictures Remove Background and Convert Image make.
             imageConverter = ImageConverter(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
+            // And Reduce File Size's smaller copies.
+            fileReducer = FileReducer(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
             // A shelf folder's zip is laid out and made in copy folders too.
             folderCompressor = FolderCompressor(store: store, copies: ShelfCopies(folder: locations.copiesFolder), saver: saver)
         }
@@ -109,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                               copies: copyKeeper,
                                               converter: pdfConverter,
                                               imageConverter: imageConverter,
+                                              fileReducer: fileReducer,
                                               compressor: folderCompressor,
                                               quickLook: quickLook,
                                               itemInfo: itemInfo,

@@ -29,6 +29,17 @@ final class ShelfStore: ObservableObject {
     @Published private(set) var missingItemIDs: Set<ShelfItem.ID> = []
     /// Documents being converted to PDF right now. Not saved.
     @Published private(set) var convertingItemIDs: Set<ShelfItem.ID> = []
+    /// What each of those is going through, which its tile's type line names:
+    /// "Converting…", "Enhancing…" (Enhance Image Quality) or "Reducing…" (Reduce
+    /// File Size). Not saved.
+    @Published private(set) var convertingWork: [ShelfItem.ID: ConvertingWork] = [:]
+
+    /// The work a file being converted is going through.
+    enum ConvertingWork: Equatable, Sendable {
+        case converting
+        case enhancing
+        case reducing
+    }
     /// Shelf folders and folders on disk being compressed right now ("Compress",
     /// FR-26). Not saved.
     @Published private(set) var compressingItemIDs: Set<ShelfItem.ID> = []
@@ -478,11 +489,13 @@ final class ShelfStore: ObservableObject {
         }
     }
 
-    func setConverting(_ id: ShelfItem.ID, _ isConverting: Bool) {
+    func setConverting(_ id: ShelfItem.ID, _ isConverting: Bool, as work: ConvertingWork = .converting) {
         if isConverting {
             convertingItemIDs.insert(id)
+            convertingWork[id] = work
         } else {
             convertingItemIDs.remove(id)
+            convertingWork[id] = nil
         }
     }
 

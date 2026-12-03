@@ -3,15 +3,16 @@ import AppKit
 /// Borderless, transparent, non-activating panel that sits over the notch.
 ///
 /// It never becomes key, so it never steals focus from the app you're using. The
-/// two exceptions are the link field ("Add New", "Link") and a tile's name being
-/// edited ("Rename"), which need the keys while you type. A non-activating panel can
+/// exceptions are the link field ("Add New", "Link"), a tile's name being edited
+/// ("Rename") and Clean's search field, which need the keys while you type. A non-activating panel can
 /// be the key window without making Polka the active app, so the app you were in
 /// keeps its menu bar and its windows stay put.
 final class NotchPanel: NSPanel {
-    /// True only while the shelf shows the link field or a tile is being renamed.
-    /// The controller sets it.
+    /// True only while the shelf shows the link field, a tile is being renamed, or
+    /// you type in Clean's search. The controller sets it.
     var acceptsKeyboard = false
-    /// True while a tile is being renamed. A click anywhere else in the panel then
+    /// True while a tile is being renamed, or you type in Clean's search. A click
+    /// anywhere else in the panel then
     /// ends the edit before it does anything else, keeping what's typed, as a click
     /// away does in Finder. (Clicking a view that can't type, like a tile, wouldn't
     /// end it on its own.) The controller sets it.

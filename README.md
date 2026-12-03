@@ -49,6 +49,16 @@ Double-click an item to open it. A folder opens right on the shelf (see Folders 
 ### Share
 Right-click an item and choose **Share** to send it with AirDrop, Mail, Messages, Notes and more, just like sharing from Finder. Links are shared as their web address, and text as text.
 
+### Image editing
+Right-click a picture for five more choices. Each works on every selected picture at once, and the original is never changed.
+- **Copy Text from Image** reads the text in the picture, in any language, and puts it on the clipboard, ready to paste.
+- **Remove Background** keeps what's in front, like a person or a product, and saves it as "photo no bg.png" with a see-through background.
+- **Enhance Image Quality** › **2x** or **4x** makes a larger, sharper copy, "photo 2x.jpg" or "photo 4x.jpg", right on your Mac. A large photo takes up to half a minute, and since a result can be up to 100 megapixels, may only go 2x.
+- **Convert Image** saves a copy as JPEG, PNG or HEIC.
+- **Reduce File Size** saves a smaller copy, "photo reduced.jpg" (see below).
+
+New pictures are saved next to the original and added to the shelf right after it.
+
 ### Select several items
 Click an item to select it. Hold **Command (⌘)** and click to add more, hold **Shift (⇧)** and click to select everything in between, or drag a box around them. Then you can drag, copy, preview, share, send or remove them all at once.
 
@@ -93,13 +103,8 @@ Files that Polka makes or receives, such as pictures you paste, photos dragged f
 ### Convert to PDF
 Right-click a document (Word, RTF or plain text) and choose **Convert to PDF**. The PDF is saved next to the original and added to the shelf. Your Mac may ask once if Polka can save to that folder. Click **Allow**.
 
-### Pictures
-Right-click a picture for three more choices. Each works on every selected picture at once, and the original is never changed.
-- **Copy Text from Image** reads the text in the picture, in any language, and puts it on the clipboard, ready to paste.
-- **Remove Background** keeps what's in front, like a person or a product, and saves it as "photo no bg.png" with a see-through background.
-- **Convert Image** saves a copy as JPEG, PNG or HEIC.
-
-New pictures are saved next to the original and added to the shelf right after it.
+### Reduce file size
+Right-click a picture, PDF, video or audio file and choose **Reduce File Size** for a smaller copy, like "photo reduced.jpg". Pictures are saved at a little lower quality and at most 3000 pixels across, PDFs get lighter pictures inside while their text stays sharp, videos are made HEVC at up to 1080p, and audio like WAV becomes AAC. The copy is saved next to the original and added to the shelf, and Polka says how much space it saved. If the copy wouldn't be at least 5% smaller, Polka doesn't keep it. Your file isn't changed.
 
 ### Screenshots
 In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them, and are saved in the same folder as other new files.
@@ -130,9 +135,9 @@ Click the broom just left of the coffee cup on the open shelf. It sweeps, and th
 
 **Tidy Up** finds things in your Library you don't need: app caches, logs, crash reports, Xcode's build files and copies of Mail attachments you opened. Check what you want to clear and click **Move to Trash**. Polka leaves alone what macOS and your open apps are using, and iPhone and iPad backups stay unchecked unless you check them, since they can't be made again. Click **Empty Trash** to delete what's in the Trash for good. The first time, your Mac asks if Polka can control Finder, which empties the Trash for it. Click **Allow**.
 
-**Explorer** shows what takes up room in your home folder, biggest first. Click a folder to look inside, and click a name in the path above the list to go back. Double-click a file to preview it, or right-click anything for **Quick Look**, **Show in Finder**, **Add to Shelf** or **Move to Trash**. Polka protects what your Mac and you can't do without: your main folders like Documents and Downloads, your Library, your passwords, mail, messages, contacts, calendars, photo and music libraries, Apple's apps' data and your SSH keys. Clean never moves or deletes those, and right-clicking one says why. A file in iCloud Drive or another synced folder can be moved, but Polka tells you first that it goes from your other devices too.
+**Explorer** shows what takes up room in your home folder, biggest first. Click a folder to look inside, and click a name in the path above the list to go back. Double-click a file to preview it, or right-click anything for **Quick Look**, **Show in Finder**, **Add to Shelf** or **Move to Trash**. To find something without clicking through folders, click the magnifier and type part of its name: Polka looks through your whole home folder, hidden folders included, and lists what it finds biggest first, with the folder each one is in. Click a folder it found to open it there. Polka protects what your Mac and you can't do without: your main folders like Documents and Downloads, your Library, your passwords, mail, messages, contacts, calendars, photo and music libraries, Apple's apps' data and your SSH keys. Clean never moves or deletes those, and right-clicking one says why. A file in iCloud Drive or another synced folder can be moved, but Polka tells you first that it goes from your other devices too.
 
-**Uninstaller** lists your apps, biggest first, with the files each one keeps in your Library counted in. Apps you keep on the Desktop or elsewhere in your home folder show up too, and an app's helpers, like Adobe Creative Cloud's, are grouped under it. Click an app to see it with everything it left behind: Application Support, caches, preferences, its container, saved state, and background helpers in your Mac's Library. Check what to remove and click **Uninstall**. Unlike the rest of Clean, this deletes **for good**, not to the Trash, after asking. Apps installed for every user, like most App Store apps, need your administrator password, which macOS asks for in its own window. Quit the app first, or click **Quit** on its page.
+**Uninstaller** lists your apps, biggest first, with the files each one keeps in your Library counted in. Apps you keep on the Desktop or elsewhere in your home folder show up too, and an app's helpers, like Adobe Creative Cloud's, are grouped under it. Click the magnifier to find an app by name. Click an app to see it with everything it left behind: Application Support, caches, preferences, its container, saved state, and background helpers in your Mac's Library. Check what to remove and click **Uninstall**. Unlike the rest of Clean, this deletes **for good**, not to the Trash, after asking. Apps installed for every user, like most App Store apps, need your administrator password, which macOS asks for in its own window. Quit the app first, or click **Quit** on its page.
 
 Polka always asks before it moves anything to the Trash, empties it, or uninstalls an app, and anything moved to the Trash can be put back until you empty it. Some places, like Mail's attachments and other apps' data, need **Full Disk Access**. Click **Allow…** and turn on Polka in System Settings. Only the Uninstaller ever asks for your administrator password. If macOS keeps Polka from deleting an app, turn on Polka in **System Settings** › **Privacy & Security** › **App Management**.
 
@@ -159,3 +164,6 @@ To see which version you have, choose **Polka** › **About Polka**.
 
 ### Quit
 Click the tray icon in the menu bar and choose **Quit**.
+
+## Credits
+Enhance Image Quality uses [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)'s realesr-general-x4v3 model, © 2021 Xintao Wang, under the [BSD 3-Clause License](https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE).

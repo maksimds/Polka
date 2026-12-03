@@ -225,6 +225,9 @@ struct NotchView: View {
                           tidyUp: tidyUp,
                           explorer: explorer,
                           explorerActions: explorerActions,
+                          dust: model.dust,
+                          typing: CleanTyping(isTyping: model.isTypingInSearch,
+                                              set: { model.isTypingInSearch = $0 }),
                           uninstaller: uninstaller,
                           headerHeight: model.notchSize.height,
                           sideInset: Self.sideInset
@@ -402,6 +405,7 @@ struct NotchView: View {
                               isActive: isShelfShown,
                               missingItemIDs: store.missingItemIDs,
                               convertingItemIDs: store.convertingItemIDs,
+                              convertingWork: store.convertingWork,
                               sendingLabels: model.sendingLabels,
                               sendingItemIDs: Set(model.activeSends.keys),
                               sendableSelectionCount: model.sendableSelectionCount,
