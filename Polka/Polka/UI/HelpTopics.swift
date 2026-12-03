@@ -273,9 +273,10 @@ extension HelpTopic {
                 .paragraph("**Empty Trash** deletes what's in the Trash for good, on every disk, as Finder does. The first time, your Mac asks if Polka can control Finder, which empties the Trash for it. Click **Allow**."),
                 .heading("Explorer"),
                 .paragraph("**Explorer** shows what takes up room in your home folder, biggest first. Sizes fill in as Polka measures them. Click a folder to look inside, and click a name in the path above the list to go back. Double-click a file to preview it, or right-click anything for **Quick Look**, **Show in Finder**, **Add to Shelf** or **Move to Trash**."),
+                .paragraph("To find something without clicking through folders, click the magnifier and type part of its name. Polka looks through your whole home folder, hidden folders included, and lists what it finds biggest first, with the folder each one is in. Click a folder it found to open it there. The **×** clears what you typed; click elsewhere with nothing typed, or press **Esc**, to close the search."),
                 .paragraph("Some things can't be moved to the Trash: see **Protected places** below. A file in iCloud Drive, Dropbox or another synced folder can, but Polka tells you first that it's removed from your other devices too. A small lock beside a size means part of it needs Full Disk Access to be measured, so it takes at least that much."),
                 .heading("Uninstaller"),
-                .paragraph("**Uninstaller** lists your apps, biggest first, counting the files each one keeps in your Library. Apps you keep outside Applications, like on the Desktop, are listed too, and an app's helpers, like Adobe's, are grouped under it. Click an app to see everything it would leave behind:"),
+                .paragraph("**Uninstaller** lists your apps, biggest first, counting the files each one keeps in your Library. Apps you keep outside Applications, like on the Desktop, are listed too, and an app's helpers, like Adobe's, are grouped under it. Click the magnifier to find an app by name. Click an app to see everything it would leave behind:"),
                 .bullets([
                     "The app itself and any helper apps.",
                     "Its files in your Library, such as Application Support, Caches, Preferences, its container and saved state.",

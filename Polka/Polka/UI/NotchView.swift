@@ -225,6 +225,9 @@ struct NotchView: View {
                           tidyUp: tidyUp,
                           explorer: explorer,
                           explorerActions: explorerActions,
+                          dust: model.dust,
+                          typing: CleanTyping(isTyping: model.isTypingInSearch,
+                                              set: { model.isTypingInSearch = $0 }),
                           uninstaller: uninstaller,
                           headerHeight: model.notchSize.height,
                           sideInset: Self.sideInset

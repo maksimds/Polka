@@ -66,9 +66,9 @@ struct TidyUpView: View {
     /// Rescan, what's going on or what's checked, Empty Trash and Move to Trash.
     private var bottomBar: some View {
         HStack(spacing: 10) {
-            CleanGlassButton(symbol: "arrow.clockwise",
-                             label: "Scan Again",
-                             isEnabled: tidyUp.phase != .scanning && !tidyUp.isWorking) {
+            CleanGlassSymbolButton(symbol: "arrow.clockwise",
+                                   label: "Scan Again",
+                                   isEnabled: tidyUp.phase != .scanning && !tidyUp.isWorking) {
                 tidyUp.scan()
             }
             status
@@ -224,22 +224,17 @@ struct CleanCheckbox: View {
 }
 
 /// A button on the Clean screen, in the header symbols' glass: clear, or tinted blue
-/// for the main action and red for one that deletes. A title, a symbol, or both.
+/// for the main action and red for one that deletes.
 struct CleanGlassButton: View {
-    var symbol: String?
-    var title: String?
-    /// Read by VoiceOver when the button is only a symbol.
-    var label: String?
+    let title: String
     var tint: Color?
     var isSmall = false
     var isEnabled = true
     let action: @MainActor () -> Void
 
-    init(symbol: String? = nil, title: String? = nil, label: String? = nil, tint: Color? = nil,
-         isSmall: Bool = false, isEnabled: Bool = true, action: @escaping @MainActor () -> Void) {
-        self.symbol = symbol
+    init(title: String, tint: Color? = nil, isSmall: Bool = false, isEnabled: Bool = true,
+         action: @escaping @MainActor () -> Void) {
         self.title = title
-        self.label = label
         self.tint = tint
         self.isSmall = isSmall
         self.isEnabled = isEnabled
@@ -250,30 +245,82 @@ struct CleanGlassButton: View {
         Button {
             action()
         } label: {
-            HStack(spacing: 5) {
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: isSmall ? 10 : 11, weight: .semibold))
-                }
-                if let title {
-                    Text(title)
-                        .font(.system(size: isSmall ? 11 : 12, weight: .semibold))
-                        .lineLimit(1)
-                }
-            }
-            .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.35))
-            .padding(.horizontal, title == nil ? 7 : (isSmall ? 8 : 10))
-            .frame(height: isSmall ? 20 : 24)
-            .background(
-                GlassSurface(RoundedRectangle(cornerRadius: isSmall ? 5 : 6, style: .continuous),
-                             tint: isEnabled ? tint : nil)
-            )
-            .contentShape(Rectangle())
+            Text(title)
+                .font(.system(size: isSmall ? 11 : 12, weight: .semibold))
+                .lineLimit(1)
+                .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.35))
+                .padding(.horizontal, isSmall ? 8 : 10)
+                .frame(height: isSmall ? 20 : 24)
+                .background(
+                    GlassSurface(RoundedRectangle(cornerRadius: isSmall ? 5 : 6, style: .continuous),
+                                 tint: isEnabled ? tint : nil)
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(CleanPressStyle())
         .disabled(!isEnabled)
-        .accessibilityLabel(label ?? title ?? "")
+        .accessibilityLabel(title)
         .animation(.easeOut(duration: 0.15), value: isEnabled)
+    }
+}
+
+/// A button on the Clean screen that's only a symbol (Scan Again, Measure Again, the
+/// search magnifier): the symbol itself is glass, like the header's, with no box
+/// behind it, as tall as the header's symbols, and glows under the pointer as they
+/// do. Like theirs, its frame is just the symbol and its click area 8 pt larger all
+/// round, so two set `Glass.headerSymbolSpacing` apart meet without overlapping.
+struct CleanGlassSymbolButton: View {
+    let symbol: String
+    /// Read by VoiceOver.
+    let label: String
+    var isSmall = false
+    var isEnabled = true
+    let action: @MainActor () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button {
+            action()
+        } label: {
+            CleanGlassSymbol(symbol: symbol, isSmall: isSmall, isGlowing: isHovered && isEnabled)
+                .opacity(isEnabled ? 1 : 0.35)
+        }
+        .buttonStyle(CleanPressStyle())
+        .disabled(!isEnabled)
+        .overlay {
+            HeaderHoverArea(isActive: true) { isHovered = $0 }
+                .padding(-Glass.headerClickMargin)
+        }
+        .accessibilityLabel(label)
+        .animation(.easeOut(duration: 0.15), value: isEnabled)
+    }
+}
+
+/// The glass symbol of `CleanGlassSymbolButton`, `Glass.headerSymbolHeight` tall like
+/// the header's return arrow, in a frame as tall as the bar it sits in.
+struct CleanGlassSymbol: View {
+    let symbol: String
+    var isSmall = false
+    var isGlowing = false
+
+    /// How tall SF Symbols draws each at 14 pt semibold, measured against the return
+    /// arrow (13.6 pt, `ReturnArrowSymbol.font`), so each comes out 12 pt tall.
+    static func font(for symbol: String) -> Font {
+        let height: CGFloat = switch symbol {
+        case "arrow.clockwise": 13.6 * 15 / 14
+        default: 13.6
+        }
+        return .system(size: 14 * Glass.headerSymbolHeight / height, weight: .semibold)
+    }
+
+    var body: some View {
+        GlassHeaderGlyph(height: isSmall ? 20 : 24, isGlowing: isGlowing) {
+            Image(systemName: symbol)
+                .font(Self.font(for: symbol))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .contentShape(Rectangle().inset(by: -Glass.headerClickMargin))
     }
 }
 

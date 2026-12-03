@@ -215,6 +215,29 @@ final class Uninstaller: ObservableObject {
     }
 
     /// The list: biggest first, those still being measured after, A to Z.
+    /// True while the search field is out.
+    @Published private(set) var isSearchOpen = false
+    /// What's typed in it: the list shows only apps whose names hold it.
+    @Published var searchQuery = ""
+
+    func openSearch() {
+        isSearchOpen = true
+    }
+
+    /// Esc, the field's ×, or leaving the Uninstaller: every app shows again.
+    func closeSearch() {
+        isSearchOpen = false
+        searchQuery = ""
+    }
+
+    /// The list as shown: `rows`, or those whose names hold what's searched for, case
+    /// and accents aside.
+    var shownRows: [InstalledApp] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return rows }
+        return rows.filter { $0.name.localizedStandardContains(query) }
+    }
+
     var rows: [InstalledApp] {
         apps.sorted { a, b in
             switch (totalBytes(of: a), totalBytes(of: b)) {

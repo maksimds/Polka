@@ -80,6 +80,77 @@ struct DiskUsageTests {
     }
 }
 
+/// Explorer's search: every name in the home folder, gathered in one walk.
+struct DiskSearchIndexTests {
+    @Test func findsNamesAnywhereCaseAndAccentsAside() throws {
+        let home = try FakeFolder()
+        try home.file("Documents/Résumé.pdf", bytes: 10_000)
+        try home.file(".ollama/models/blobs/sha256-abc", bytes: 900_000)
+        try home.file(".ollama/logs/server.log", bytes: 2_000)
+        try home.file("Music/resume tips.txt", bytes: 500)
+        let index = DiskSearchIndex(root: home.url)
+        index.build()
+
+        #expect(index.isComplete)
+        let resumes = index.search("RESUME")
+        #expect(resumes.matches.map(\.url.lastPathComponent) == ["Résumé.pdf", "resume tips.txt"])
+        #expect(resumes.total == 2)
+        // Hidden folders count, and a folder's room is everything in it.
+        let ollama = try #require(index.search("ollama").matches.first)
+        #expect(ollama.path == home.path(".ollama"))
+        #expect(ollama.isFolder)
+        #expect((ollama.bytes ?? 0) >= 900_000)
+        #expect(index.search("   ").matches.isEmpty)
+    }
+
+    @Test func listsTheBiggestFirstUpToTheLimit() throws {
+        let home = try FakeFolder()
+        for size in [1_000, 300_000, 50_000, 120_000] {
+            try home.file("Downloads/clip \(size).mov", bytes: size)
+        }
+        let index = DiskSearchIndex(root: home.url)
+        index.build()
+
+        let found = index.search("clip", limit: 2)
+        #expect(found.matches.map(\.url.lastPathComponent) == ["clip 300000.mov", "clip 120000.mov"])
+        #expect(found.total == 4)
+    }
+
+    @Test func aPackageIsOneThingWithItsRoom() throws {
+        let home = try FakeFolder()
+        try home.file("Applications/Tool.app/Contents/MacOS/Tool", bytes: 400_000)
+        try home.file("Applications/Tool.app/Contents/Info.plist", bytes: 1_000)
+        let index = DiskSearchIndex(root: home.url)
+        index.build()
+
+        let tool = try #require(index.search("tool").matches.first)
+        #expect(tool.url.lastPathComponent == "Tool.app")
+        #expect(!tool.isFolder)
+        #expect((tool.bytes ?? 0) >= 400_000)
+        // What's inside a package isn't listed on its own.
+        #expect(index.search("Info.plist").matches.isEmpty)
+        #expect((index.search("Applications").matches.first?.bytes ?? 0) >= 400_000)
+    }
+
+    @Test func whatsSkippedIsPartialAndWhatsTrashedIsGone() throws {
+        let home = try FakeFolder()
+        try home.file("Library/Containers/com.example.app/Data/big", bytes: 300_000)
+        try home.file("Library/Caches/thing.cache", bytes: 70_000)
+        let index = DiskSearchIndex(root: home.url)
+        index.build(skipping: { $0.lastPathComponent == "com.example.app" })
+
+        #expect(index.search("big").matches.isEmpty)
+        #expect(index.search("Library").matches.first?.isPartial == true)
+        #expect(index.search("com.example.app").matches.first?.isPartial == true)
+
+        let library = index.search("Library").matches.first?.bytes ?? 0
+        index.remove(path: home.path("Library/Caches"))
+        #expect(index.search("thing").matches.isEmpty)
+        #expect(index.search("Caches").matches.isEmpty)
+        #expect((index.search("Library").matches.first?.bytes ?? 0) <= library - 70_000)
+    }
+}
+
 /// Going through folders, and moving things to the Trash (CL-8, CL-9).
 @MainActor
 struct ExplorerTests {
@@ -163,6 +234,53 @@ struct ExplorerTests {
         #expect(explorer.rows.map(\.entry.name) == ["small.zip"])
         #expect((explorer.sizes[home.path("Downloads")] ?? 0) <= before - 800_000)
         #expect(explorer.outcome == "Moved big.dmg to the Trash")
+    }
+
+    @Test func searchFindsThingsAnywhereAndOpensWhereAFolderIs() async throws {
+        let home = try FakeFolder()
+        try home.file(".ollama/models/blob", bytes: 600_000)
+        try home.file("Documents/ollama notes.txt", bytes: 1_000)
+        let explorer = explorer(home)
+        explorer.appear()
+
+        explorer.openSearch()
+        explorer.searchQuery = "OLLAMA"
+        await waitFor { !explorer.isIndexing && explorer.searchResults.count == 2 }
+        #expect(explorer.searchResults.map(\.entry.name) == [".ollama", "ollama notes.txt"])
+        #expect(explorer.searchResults.last?.location == "~/Documents")
+        #expect(explorer.searchTotal == 2)
+
+        // A folder found opens where it is, with every folder on the way in the path.
+        explorer.open(try #require(explorer.searchResults.first).entry.url)
+        #expect(!explorer.isSearchOpen)
+        #expect(explorer.titles == ["Home", ".ollama"])
+        #expect(explorer.rows.map(\.entry.name) == ["models"])
+    }
+
+    @Test func somethingFoundGoesToTheTrashAndOutOfEveryFolderHoldingIt() async throws {
+        let home = try FakeFolder()
+        try home.file("Work/Old/huge.zip", bytes: 800_000)
+        try home.file("Work/keep.txt", bytes: 1_000)
+        let trashed = Box()
+        let explorer = explorer(home, trashed: trashed)
+        explorer.appear()
+        await waitFor { !explorer.isMeasuring }
+        let before = try #require(explorer.sizes[home.path("Work")])
+
+        explorer.openSearch()
+        explorer.searchQuery = "huge"
+        await waitFor { !explorer.isIndexing && !explorer.searchResults.isEmpty }
+        explorer.askToMoveToTrash(try #require(explorer.searchResults.first).entry.url)
+        explorer.confirm()
+        await waitFor { !explorer.isWorking }
+
+        #expect(trashed.names == ["huge.zip"])
+        #expect(explorer.searchResults.isEmpty)
+        #expect(!explorer.isListed(home.path("Work/Old/huge.zip")))
+        #expect((explorer.sizes[home.path("Work")] ?? 0) <= before - 800_000)
+
+        explorer.closeSearch()
+        #expect(explorer.searchQuery.isEmpty && explorer.searchResults.isEmpty)
     }
 
     /// Without Full Disk Access, other apps' data is left out rather than making

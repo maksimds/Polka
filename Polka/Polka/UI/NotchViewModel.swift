@@ -54,6 +54,10 @@ final class NotchViewModel: ObservableObject {
             if state != .expanded, renamingItemID != nil {
                 renamingItemID = nil
             }
+            // Typing in Clean's search only happens on the open panel too.
+            if state != .expanded, isTypingInSearch {
+                isTypingInSearch = false
+            }
             if state != .dropReady, dropZoneFolderID != nil {
                 dropZoneFolderID = nil
             }
@@ -92,6 +96,10 @@ final class NotchViewModel: ObservableObject {
     /// The tile whose name is being edited ("Rename"). The panel takes the keys while
     /// it's set, as it does for the link field.
     @Published private(set) var renamingItemID: ShelfItem.ID?
+    /// True while you type in the search field of Clean's Explorer or Uninstaller. The
+    /// panel takes the keys meanwhile, as for the link field; Return, Esc or a click
+    /// elsewhere ends it, and the search stays.
+    @Published var isTypingInSearch = false
     /// What the field being edited changes: the label, the file, or the address.
     @Published private(set) var renameKind: RenameKind = .label
     /// Where a Shift-click range starts: the last item clicked without Shift.

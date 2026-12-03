@@ -269,6 +269,23 @@ struct UninstallerTests {
         #expect((uninstaller.totalBytes(of: big) ?? 0) > 2_000_000)
     }
 
+    @Test func searchShowsOnlyAppsWhoseNamesMatch() async throws {
+        let mac = try FakeMac()
+        try mac.app("Figma.app", bundleID: "com.figma.Desktop")
+        try mac.app("Firefox.app", bundleID: "org.mozilla.firefox")
+        try mac.app("Notion.app", bundleID: "notion.id")
+        let uninstaller = uninstaller(mac)
+        try await scanned(uninstaller)
+
+        uninstaller.openSearch()
+        uninstaller.searchQuery = "fi"
+        #expect(Set(uninstaller.shownRows.map(\.name)) == ["Figma", "Firefox"])
+        uninstaller.searchQuery = "NOTION "
+        #expect(uninstaller.shownRows.map(\.name) == ["Notion"])
+        uninstaller.closeSearch()
+        #expect(uninstaller.shownRows.count == 3)
+    }
+
     @Test func uninstallingDeletesTheAppAndWhatsCheckedForGood() async throws {
         let mac = try FakeMac()
         let appURL = try mac.app("Figma.app", bundleID: "com.figma.Desktop")

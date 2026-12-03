@@ -39,6 +39,10 @@ struct CleanView: View {
     let tidyUp: TidyUp
     let explorer: Explorer
     let explorerActions: ExplorerActions
+    /// Where rows moved to the Trash turn to dust, over the whole panel.
+    let dust: DustField
+    /// Typing in Explorer's or the Uninstaller's search field.
+    let typing: CleanTyping
     let uninstaller: Uninstaller
     let headerHeight: CGFloat
     /// From the panel's sides to the page's edges: where the shelf's first and last
@@ -46,6 +50,10 @@ struct CleanView: View {
     /// them, as the tiles do on the shelf.
     let sideInset: CGFloat
     let onChoose: @MainActor (CleanTab) -> Void
+
+    /// Added to a bar's 6 pt spacing before its glass symbols (the search and the
+    /// arrow), so the text beside them has 10 pt, as in Tidy Up's bottom bar.
+    static let symbolLeadingGap: CGFloat = 4
 
     /// From the screen's top to the top of "Polka"'s letters, which sit 5.7 pt above
     /// the middle of the header strip (measured, at `GlassTitle`'s 15 pt bold), the
@@ -85,9 +93,9 @@ struct CleanView: View {
         case .tidyUp:
             TidyUpView(tidyUp: tidyUp)
         case .explorer:
-            ExplorerView(explorer: explorer, actions: explorerActions)
+            ExplorerView(explorer: explorer, actions: explorerActions, dust: dust, typing: typing)
         case .uninstaller:
-            UninstallerView(uninstaller: uninstaller, actions: explorerActions)
+            UninstallerView(uninstaller: uninstaller, actions: explorerActions, typing: typing)
         }
     }
 }
