@@ -208,33 +208,8 @@ private final class Enhancer: @unchecked Sendable {
                                                                  1, nil) else {
             throw ImageWork.Failure.unwritable
         }
-        CGImageDestinationAddImage(destination, image, properties(from: source, format: format) as CFDictionary)
+        CGImageDestinationAddImage(destination, image,
+                                   ImageWork.uprightProperties(from: source, format: format) as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw ImageWork.Failure.unwritable }
-    }
-
-    /// The picture's own metadata (when and where it was taken, the camera), now upright,
-    /// and without its old size. JPEG and HEIC at 90% quality, as Convert Image saves.
-    private static func properties(from url: URL, format: ImageFormat) -> [CFString: Any] {
-        var kept: [CFString: Any] = [kCGImagePropertyOrientation: 1]
-        if format != .png {
-            kept[kCGImageDestinationLossyCompressionQuality] = 0.9
-        }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
-            return kept
-        }
-        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
-            kept[key] = properties[key]
-        }
-        if var exif = kept[kCGImagePropertyExifDictionary] as? [CFString: Any] {
-            exif[kCGImagePropertyExifPixelXDimension] = nil
-            exif[kCGImagePropertyExifPixelYDimension] = nil
-            kept[kCGImagePropertyExifDictionary] = exif
-        }
-        if var tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
-            tiff[kCGImagePropertyTIFFOrientation] = 1
-            kept[kCGImagePropertyTIFFDictionary] = tiff
-        }
-        return kept
     }
 }

@@ -75,7 +75,7 @@ final class ImageConverter {
     /// already busy is skipped.
     func run(_ action: Action, on ids: [ShelfItem.ID]) async -> Outcome {
         let ids = ids.filter { !store.convertingItemIDs.contains($0) }
-        ids.forEach { store.setConverting($0, true, enhancing: action.isEnhance) }
+        ids.forEach { store.setConverting($0, true, as: action.isEnhance ? .enhancing : .converting) }
         var outcome = Outcome(enhanceScale: action.scale, saveFolderName: saver?.folderName)
         for id in ids {
             // Removed from the shelf while it waited: nothing to put it next to.
@@ -92,7 +92,7 @@ final class ImageConverter {
     /// shows it, and no tile is added.
     func runOnDisk(_ action: Action, on items: [ShelfItem]) async -> Outcome {
         let items = items.filter { !store.convertingItemIDs.contains($0.id) }
-        items.forEach { store.setConverting($0.id, true, enhancing: action.isEnhance) }
+        items.forEach { store.setConverting($0.id, true, as: action.isEnhance ? .enhancing : .converting) }
         var outcome = Outcome(enhanceScale: action.scale, saveFolderName: saver?.folderName)
         for item in items {
             await run(action, on: item, into: &outcome, addsPlacedTile: false)

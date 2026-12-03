@@ -101,6 +101,7 @@ final class NotchPanelController {
          copies: CopyKeeper?,
          converter: PDFConverter?,
          imageConverter: ImageConverter? = nil,
+         fileReducer: FileReducer? = nil,
          compressor: FolderCompressor? = nil,
          quickLook: QuickLookController,
          itemInfo: ItemInfoWindowController,
@@ -129,7 +130,8 @@ final class NotchPanelController {
         self.openSettings = openSettings
         dragSource = ShelfDragSource(images: images)
         model = NotchViewModel(store: store, copies: copies, converter: converter,
-                               imageConverter: imageConverter, compressor: compressor)
+                               imageConverter: imageConverter, fileReducer: fileReducer,
+                               compressor: compressor)
     }
 
     func start() {
@@ -698,6 +700,10 @@ final class NotchPanelController {
             commands.editImage = { [weak self] id, action in self?.model.editImages(from: id, action) }
         }
         commands.imageSelectionCount = { [weak self] in self?.model.imageSelectionCount ?? 0 }
+        if model.canReduceFiles {
+            commands.reduceFile = { [weak self] id in self?.model.reduceFiles(from: id) }
+        }
+        commands.reducibleSelectionCount = { [weak self] in self?.model.reducibleSelectionCount ?? 0 }
         return commands
     }
 

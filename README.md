@@ -50,11 +50,12 @@ Double-click an item to open it. A folder opens right on the shelf (see Folders 
 Right-click an item and choose **Share** to send it with AirDrop, Mail, Messages, Notes and more, just like sharing from Finder. Links are shared as their web address, and text as text.
 
 ### Image editing
-Right-click a picture for four more choices. Each works on every selected picture at once, and the original is never changed.
+Right-click a picture for five more choices. Each works on every selected picture at once, and the original is never changed.
 - **Copy Text from Image** reads the text in the picture, in any language, and puts it on the clipboard, ready to paste.
 - **Remove Background** keeps what's in front, like a person or a product, and saves it as "photo no bg.png" with a see-through background.
 - **Enhance Image Quality** › **2x** or **4x** makes a larger, sharper copy, "photo 2x.jpg" or "photo 4x.jpg", right on your Mac. A large photo takes up to half a minute, and since a result can be up to 100 megapixels, may only go 2x.
 - **Convert Image** saves a copy as JPEG, PNG or HEIC.
+- **Reduce File Size** saves a smaller copy, "photo reduced.jpg" (see below).
 
 New pictures are saved next to the original and added to the shelf right after it.
 
@@ -101,6 +102,9 @@ Files that Polka makes or receives, such as pictures you paste, photos dragged f
 
 ### Convert to PDF
 Right-click a document (Word, RTF or plain text) and choose **Convert to PDF**. The PDF is saved next to the original and added to the shelf. Your Mac may ask once if Polka can save to that folder. Click **Allow**.
+
+### Reduce file size
+Right-click a picture, PDF, video or audio file and choose **Reduce File Size** for a smaller copy, like "photo reduced.jpg". Pictures are saved at a little lower quality and at most 3000 pixels across, PDFs get lighter pictures inside while their text stays sharp, videos are made HEVC at up to 1080p, and audio like WAV becomes AAC. The copy is saved next to the original and added to the shelf, and Polka says how much space it saved. If the copy wouldn't be at least 5% smaller, Polka doesn't keep it. Your file isn't changed.
 
 ### Screenshots
 In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them, and are saved in the same folder as other new files.

@@ -134,7 +134,7 @@ struct EnhanceImageTests {
             let source = try #require(CGImageSourceCreateWithURL(double as CFURL, nil))
             let type = CGImageSourceGetType(source).map { $0 as String }
             #expect(type == UTType.jpeg.identifier)
-            #expect(store.convertingItemIDs.isEmpty && store.enhancingItemIDs.isEmpty)
+            #expect(store.convertingItemIDs.isEmpty && store.convertingWork.isEmpty)
             #expect(copies.folderNames().isEmpty)
         }
     }

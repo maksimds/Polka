@@ -123,12 +123,40 @@ enum ImageWork {
 
     /// The picture's dots per inch, so a cutout of a Retina screenshot opens at the
     /// same size in Preview.
-    private static func resolution(of url: URL) -> [CFString: Any] {
+    static func resolution(of url: URL) -> [CFString: Any] {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
             return [:]
         }
         return properties.filter { $0.key == kCGImagePropertyDPIWidth || $0.key == kCGImagePropertyDPIHeight }
+    }
+
+    /// The picture's own metadata (when and where it was taken, the camera), for a new
+    /// picture drawn upright from it: without its orientation or its
+    /// old size. JPEG and HEIC at `quality`, 90% by default, as Convert Image saves.
+    /// Shared by Enhance Image Quality and Reduce File Size.
+    static func uprightProperties(from url: URL, format: ImageFormat, quality: Double = 0.9) -> [CFString: Any] {
+        var kept: [CFString: Any] = [kCGImagePropertyOrientation: 1]
+        if format != .png {
+            kept[kCGImageDestinationLossyCompressionQuality] = quality
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return kept
+        }
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
+            kept[key] = properties[key]
+        }
+        if var exif = kept[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            exif[kCGImagePropertyExifPixelXDimension] = nil
+            exif[kCGImagePropertyExifPixelYDimension] = nil
+            kept[kCGImagePropertyExifDictionary] = exif
+        }
+        if var tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff[kCGImagePropertyTIFFOrientation] = 1
+            kept[kCGImagePropertyTIFFDictionary] = tiff
+        }
+        return kept
     }
 
     private static func write(_ image: CGImage, to url: URL, as format: ImageFormat,

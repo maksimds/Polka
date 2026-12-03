@@ -11,9 +11,8 @@ struct ShelfItemTile: View {
     let isAvailable: Bool
     /// True while Polka is making a PDF of the document.
     let isConverting: Bool
-    /// True while Polka is enhancing the picture (part of converting), which the type
-    /// line names.
-    var isEnhancing = false
+    /// While converting, what Polka is doing to the file, which the type line names.
+    var convertingWork: ShelfStore.ConvertingWork = .converting
     let isSelected: Bool
     /// True while the tile is being moved, or has just been dropped and its picture
     /// is still gliding into place. It shows as an empty gap.
@@ -86,6 +85,12 @@ struct ShelfItemTile: View {
     /// "Remove Background", or "Convert Image" > a format, the same way. Nil when
     /// Polka has nowhere to make files.
     var onEditImage: (@MainActor (ImageConverter.Action) -> Void)?
+    /// How many selected files "Reduce File Size" would work on, for "Reduce 3 Files".
+    var reducibleSelectionCount = 0
+    /// "Reduce File Size", on a picture, PDF, video or audio file: this one, or every
+    /// such file in the selection if this one is in it. Nil when Polka has nowhere to
+    /// make files.
+    var onReduceFile: (@MainActor () -> Void)?
     /// How many selected tiles "Copy" would copy, for the menu's "Copy 3 Items".
     let copyableSelectionCount: Int
     /// Counts this tile's copies; each new one pulses its picture once.
@@ -165,7 +170,13 @@ struct ShelfItemTile: View {
         if item.isShelfFolder {
             return isCompressing ? "Compressing…" : Self.folderLine(count: folderItemCount)
         }
-        if isConverting { return isEnhancing ? "Enhancing…" : "Converting…" }
+        if isConverting {
+            switch convertingWork {
+            case .converting: return "Converting…"
+            case .enhancing: return "Enhancing…"
+            case .reducing: return "Reducing…"
+            }
+        }
         if isCompressing { return "Compressing…" }
         if let sendingLabel { return sendingLabel }
         guard isAvailable else { return "Unavailable" }
@@ -255,6 +266,7 @@ struct ShelfItemTile: View {
         entries.append(TileDragView.MenuEntry(title: item.isPinned ? "Unpin" : "Pin",
                                               action: onTogglePinned))
         entries += imageEntries
+        entries += reduceEntries(isFree: isAvailable && !isConverting)
         if let onConvertToPDF, PDFConversion.canConvert(item) {
             let convertCount = isSelected ? max(convertibleSelectionCount, 1) : 1
             entries.append(TileDragView.MenuEntry(title: convertCount > 1 ? "Convert \(convertCount) Items to PDF"
@@ -326,6 +338,7 @@ struct ShelfItemTile: View {
                                               startsGroup: true,
                                               action: onAddToShelf))
         entries += imageEntries
+        entries += reduceEntries(isFree: !isConverting)
         if let onConvertToPDF, PDFConversion.canConvert(item) {
             let convertCount = isSelected ? max(convertibleSelectionCount, 1) : 1
             entries.append(TileDragView.MenuEntry(title: convertCount > 1 ? "Convert \(convertCount) Items to PDF"
@@ -381,6 +394,20 @@ struct ShelfItemTile: View {
         entries.append(enhance)
         entries.append(convert)
         return entries
+    }
+
+    /// "Reduce File Size" for a picture, PDF, video or audio file: a smaller copy next
+    /// to it. A picture has it last in its own group, after Convert Image; anything
+    /// else gets a group of its own. Acts on every such file in the selection if this
+    /// one is in it, and says how many.
+    private func reduceEntries(isFree: Bool) -> [TileDragView.MenuEntry] {
+        guard let onReduceFile, FileReduction.kind(of: item) != nil else { return [] }
+        let count = isSelected ? max(reducibleSelectionCount, 1) : 1
+        let isInImageGroup = ImageConversion.isImage(item) && onCopyText != nil
+        return [TileDragView.MenuEntry(title: count > 1 ? "Reduce \(count) Files" : "Reduce File Size",
+                                       isEnabled: isFree,
+                                       startsGroup: !isInImageGroup,
+                                       action: onReduceFile)]
     }
 
     /// A shelf folder's menu (FR-26): "Open", which double-click does too, "Rename" for
