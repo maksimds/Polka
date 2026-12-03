@@ -2,7 +2,7 @@
 // and writes every size into the app's AppIcon set.
 //
 // Run from the repo root (it's a script, not part of the app target):
-//   swiftc -O Design/make-app-icon.swift -o /tmp/make-app-icon && /tmp/make-app-icon
+//   swiftc -O Scripts/make-app-icon.swift -o /tmp/make-app-icon && /tmp/make-app-icon
 // An optional argument writes the PNGs to another folder instead, for trying out changes.
 //
 // The symbol comes from the SF Symbols installed with macOS, so a newer macOS may draw it

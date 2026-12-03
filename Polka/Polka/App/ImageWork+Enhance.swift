@@ -5,7 +5,7 @@ import Foundation
 import ImageIO
 
 /// "Enhance Image Quality": Real-ESRGAN's small general model (`RealESRGANGeneral`,
-/// made by `Design/make-enhance-model.py`) makes the picture 2 or 4 times as wide and
+/// made by `Scripts/make-enhance-model.py`) makes the picture 2 or 4 times as wide and
 /// tall and sharpens it, on the Neural Engine where there is one.
 ///
 /// The model gives each tile back 4 times and 2 times as large; the one asked for is

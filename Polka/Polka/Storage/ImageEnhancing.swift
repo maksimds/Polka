@@ -13,7 +13,7 @@ enum EnhanceScale: Int, CaseIterable, Sendable {
 /// "Enhance Image Quality": the numbers behind it, kept apart from Core ML so they can
 /// be tested on their own. The work itself is in `ImageWork.enhance`.
 ///
-/// The model (Real-ESRGAN's small general one, `Design/make-enhance-model.py`) takes a
+/// The model (Real-ESRGAN's small general one, `Scripts/make-enhance-model.py`) takes a
 /// fixed 512 × 512 tile and gives back one 4 times as wide and tall. A picture is cut
 /// into such tiles, each reaching `context` pixels past the part of the picture it's
 /// kept for (its core) on every side where the picture goes on. The model looks no

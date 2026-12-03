@@ -9,7 +9,7 @@
 #   mkdir /tmp/enhance-weights && cd /tmp/enhance-weights
 #   curl -LO https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth
 #   curl -LO https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-wdn-x4v3.pth
-#   cd - && /tmp/enhance-env/bin/python -I Design/make-enhance-model.py /tmp/enhance-weights
+#   cd - && /tmp/enhance-env/bin/python -I Scripts/make-enhance-model.py /tmp/enhance-weights
 #
 # It writes Polka/Polka/Models/RealESRGANGeneral.mlpackage, which Xcode compiles into the app.
 # An optional second argument writes it somewhere else instead, for trying out changes.
