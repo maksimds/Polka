@@ -29,6 +29,9 @@ final class ShelfStore: ObservableObject {
     @Published private(set) var missingItemIDs: Set<ShelfItem.ID> = []
     /// Documents being converted to PDF right now. Not saved.
     @Published private(set) var convertingItemIDs: Set<ShelfItem.ID> = []
+    /// Of those, pictures being enhanced ("Enhance Image Quality"), whose tiles say
+    /// "Enhancing…" instead. Not saved.
+    @Published private(set) var enhancingItemIDs: Set<ShelfItem.ID> = []
     /// Shelf folders and folders on disk being compressed right now ("Compress",
     /// FR-26). Not saved.
     @Published private(set) var compressingItemIDs: Set<ShelfItem.ID> = []
@@ -478,11 +481,15 @@ final class ShelfStore: ObservableObject {
         }
     }
 
-    func setConverting(_ id: ShelfItem.ID, _ isConverting: Bool) {
+    func setConverting(_ id: ShelfItem.ID, _ isConverting: Bool, enhancing: Bool = false) {
         if isConverting {
             convertingItemIDs.insert(id)
+            if enhancing {
+                enhancingItemIDs.insert(id)
+            }
         } else {
             convertingItemIDs.remove(id)
+            enhancingItemIDs.remove(id)
         }
     }
 

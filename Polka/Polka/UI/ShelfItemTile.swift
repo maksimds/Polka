@@ -11,6 +11,9 @@ struct ShelfItemTile: View {
     let isAvailable: Bool
     /// True while Polka is making a PDF of the document.
     let isConverting: Bool
+    /// True while Polka is enhancing the picture (part of converting), which the type
+    /// line names.
+    var isEnhancing = false
     let isSelected: Bool
     /// True while the tile is being moved, or has just been dropped and its picture
     /// is still gliding into place. It shows as an empty gap.
@@ -162,7 +165,7 @@ struct ShelfItemTile: View {
         if item.isShelfFolder {
             return isCompressing ? "Compressing…" : Self.folderLine(count: folderItemCount)
         }
-        if isConverting { return "Converting…" }
+        if isConverting { return isEnhancing ? "Enhancing…" : "Converting…" }
         if isCompressing { return "Compressing…" }
         if let sendingLabel { return sendingLabel }
         guard isAvailable else { return "Unavailable" }
@@ -336,10 +339,11 @@ struct ShelfItemTile: View {
 
     /// A picture's own group, set apart like Convert to PDF, since each makes something
     /// new rather than changing the picture: "Copy Text" (what Vision reads, onto the
-    /// clipboard), "Remove Background" (a see-through PNG next to it), and "Convert
-    /// Image", a submenu of the formats this Mac writes, Finder's JPEG, PNG and HEIC,
-    /// the picture's own greyed out. Each acts on every picture in the selection if
-    /// this one is in it, and says how many.
+    /// clipboard), "Remove Background" (a see-through PNG next to it), "Enhance Image
+    /// Quality", a submenu of 2x and 4x, and "Convert Image", a submenu of the formats
+    /// this Mac writes, Finder's JPEG, PNG and HEIC, the picture's own greyed out. Each acts on every picture in the selection if this one is in it, and says
+    /// how many. 4x isn't greyed out for a picture too large for it: choosing it says
+    /// why, as Pin does for a sixth tile.
     private var imageEntries: [TileDragView.MenuEntry] {
         guard ImageConversion.isImage(item), let onCopyText else { return [] }
         let count = isSelected ? max(imageSelectionCount, 1) : 1
@@ -366,6 +370,15 @@ struct ShelfItemTile: View {
                 }
             }
         }
+        var enhance = TileDragView.MenuEntry(title: count > 1 ? "Enhance \(count) Images" : "Enhance Image Quality",
+                                             isEnabled: isFree,
+                                             action: {})
+        enhance.submenu = {
+            EnhanceScale.allCases.map { scale in
+                TileDragView.MenuEntry(title: scale.title) { onEditImage(.enhance(scale)) }
+            }
+        }
+        entries.append(enhance)
         entries.append(convert)
         return entries
     }

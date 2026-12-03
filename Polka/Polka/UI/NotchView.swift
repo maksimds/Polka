@@ -402,6 +402,7 @@ struct NotchView: View {
                               isActive: isShelfShown,
                               missingItemIDs: store.missingItemIDs,
                               convertingItemIDs: store.convertingItemIDs,
+                              enhancingItemIDs: store.enhancingItemIDs,
                               sendingLabels: model.sendingLabels,
                               sendingItemIDs: Set(model.activeSends.keys),
                               sendableSelectionCount: model.sendableSelectionCount,

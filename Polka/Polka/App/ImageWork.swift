@@ -5,7 +5,8 @@ import ImageIO
 import UniformTypeIdentifiers
 import Vision
 
-/// The work behind an image tile's Copy Text, Remove Background and Convert Image:
+/// The work behind an image tile's Copy Text, Remove Background and Convert Image
+/// (Enhance Image Quality is in `ImageWork+Enhance.swift`):
 /// Vision reads the text and finds the subject, ImageIO writes the new files. All of
 /// it runs off the main thread, since a large photo takes a moment. The picture
 /// itself is only ever read.
@@ -17,6 +18,8 @@ enum ImageWork {
         case noSubject
         /// The new file couldn't be written.
         case unwritable
+        /// Enhanced this much, the picture would be larger than Polka makes.
+        case tooLarge
     }
 
     // MARK: - Copy Text
@@ -99,7 +102,7 @@ enum ImageWork {
 
     /// The picture at full size, turned the way it's meant to be seen (a phone photo's
     /// orientation tag applied), which Vision needs to find text and subjects upright.
-    private static func orientedImage(at url: URL) throws -> CGImage {
+    static func orientedImage(at url: URL) throws -> CGImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetCount(source) > 0 else { throw Failure.unreadable }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]

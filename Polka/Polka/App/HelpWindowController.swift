@@ -88,6 +88,13 @@ final class HelpWindowController: NSObject, NSWindowDelegate {
         var link = attributes
         link[.link] = PolkaLinks.repository
         text.append(NSAttributedString(string: "Polka on GitHub", attributes: link))
+        // Real-ESRGAN's license asks for its notice wherever the app is described; the
+        // whole text is in the app too ("Real-ESRGAN LICENSE.txt").
+        text.append(NSAttributedString(string: "\n\nEnhance Image Quality uses Real-ESRGAN, \u{00A9} 2021 Xintao Wang, under the ",
+                                       attributes: attributes))
+        link[.link] = PolkaLinks.realESRGANLicense
+        text.append(NSAttributedString(string: "BSD 3-Clause License", attributes: link))
+        text.append(NSAttributedString(string: ".", attributes: attributes))
         return text
     }
 }
@@ -97,6 +104,8 @@ enum PolkaLinks {
     static let repository = URL(string: "https://github.com/maksimds/Polka")!
     static let releases = URL(string: "https://github.com/maksimds/Polka/releases")!
     static let newIssue = URL(string: "https://github.com/maksimds/Polka/issues/new")!
+    /// The license of the model behind Enhance Image Quality, for the About window.
+    static let realESRGANLicense = URL(string: "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE")!
 
     @MainActor
     static func open(_ url: URL) {

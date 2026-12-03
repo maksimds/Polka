@@ -913,7 +913,8 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    /// The tile's "Remove Background" and "Convert Image": each new picture lands right
+    /// The tile's "Remove Background", "Convert Image" and "Enhance Image Quality": each
+    /// new picture lands right
     /// after the one it came from, and the grid scrolls to the first, as for Convert to
     /// PDF. In a folder from disk, they go next to their pictures there instead.
     func editImages(from id: ShelfItem.ID, _ action: ImageConverter.Action) {
@@ -948,6 +949,14 @@ final class NotchViewModel: ObservableObject {
         case 0: break
         case 1: return "Couldn't make a new picture from \(outcome.failed[0])"
         default: return "Couldn't make new pictures from \(outcome.failed.count) images"
+        }
+        if let scale = outcome.enhanceScale {
+            let suggestion = scale == .quadruple ? " Try 2x." : ""
+            switch outcome.tooLarge.count {
+            case 0: break
+            case 1: return "\(outcome.tooLarge[0]) is too large to enhance \(scale.title).\(suggestion)"
+            default: return "\(outcome.tooLarge.count) images are too large to enhance \(scale.title).\(suggestion)"
+            }
         }
         switch outcome.noSubject.count {
         case 0: break

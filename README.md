@@ -50,9 +50,10 @@ Double-click an item to open it. A folder opens right on the shelf (see Folders 
 Right-click an item and choose **Share** to send it with AirDrop, Mail, Messages, Notes and more, just like sharing from Finder. Links are shared as their web address, and text as text.
 
 ### Image editing
-Right-click a picture for three more choices. Each works on every selected picture at once, and the original is never changed.
+Right-click a picture for four more choices. Each works on every selected picture at once, and the original is never changed.
 - **Copy Text from Image** reads the text in the picture, in any language, and puts it on the clipboard, ready to paste.
 - **Remove Background** keeps what's in front, like a person or a product, and saves it as "photo no bg.png" with a see-through background.
+- **Enhance Image Quality** › **2x** or **4x** makes a larger, sharper copy, "photo 2x.jpg" or "photo 4x.jpg", right on your Mac. A large photo takes up to half a minute, and since a result can be up to 100 megapixels, may only go 2x.
 - **Convert Image** saves a copy as JPEG, PNG or HEIC.
 
 New pictures are saved next to the original and added to the shelf right after it.
@@ -159,3 +160,6 @@ To see which version you have, choose **Polka** › **About Polka**.
 
 ### Quit
 Click the tray icon in the menu bar and choose **Quit**.
+
+## Credits
+Enhance Image Quality uses [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)'s realesr-general-x4v3 model, © 2021 Xintao Wang, under the [BSD 3-Clause License](https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE).

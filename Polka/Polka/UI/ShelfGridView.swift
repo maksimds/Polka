@@ -104,6 +104,8 @@ struct ShelfGridView: View {
     let isActive: Bool
     let missingItemIDs: Set<ShelfItem.ID>
     let convertingItemIDs: Set<ShelfItem.ID>
+    /// Of those, pictures being enhanced, which say "Enhancing…".
+    var enhancingItemIDs: Set<ShelfItem.ID> = []
     /// How a Send To is going, for the sending tiles' detail lines.
     var sendingLabels: [ShelfItem.ID: String] = [:]
     /// Tiles in a Send To that hasn't finished, which offer Stop Sending instead.
@@ -311,6 +313,7 @@ struct ShelfGridView: View {
         ShelfItemTile(item: item,
                       isAvailable: !missingItemIDs.contains(item.id),
                       isConverting: convertingItemIDs.contains(item.id),
+                      isEnhancing: enhancingItemIDs.contains(item.id),
                       isSelected: selection.contains(item.id),
                       isLifted: hiddenItemIDs.contains(item.id),
                       folderItemCount: folderItemCounts[item.id] ?? 0,
