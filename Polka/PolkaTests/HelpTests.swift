@@ -29,6 +29,8 @@ struct HelpTests {
     @Test func searchFindsWordsAnywhereInATopic() {
         #expect(HelpTopic.search("airdrop").map(\.id).contains("nearby"))
         #expect(HelpTopic.search("PDF").map(\.id).contains("files"))
+        #expect(HelpTopic.search("remove background").map(\.id).first == "images")
+        #expect(HelpTopic.search("image").map(\.id).first == "images")
         // Bold Markdown doesn't get in the way.
         #expect(HelpTopic.search("rename label").map(\.id).contains("rename"))
         #expect(HelpTopic.search("empty trash").map(\.id).first == "clean")
