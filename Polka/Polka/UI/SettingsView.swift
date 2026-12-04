@@ -10,6 +10,7 @@ struct SettingsView: View {
     /// `defaults write` while the window is open shows up too.
     @AppStorage(ShelfSettings.hoverDelayKey) private var storedHoverDelay = ShelfSettings.defaultHoverDelay
     @AppStorage(ShelfSettings.hoverAreaKey) private var hoverArea = ShelfSettings.defaultHoverArea
+    @AppStorage(ShelfSettings.showTooltipsKey) private var showsTooltips = ShelfSettings.defaultShowTooltips
     @AppStorage(ShelfSettings.panelTransparencyKey) private var storedTransparency = ShelfSettings.defaultPanelTransparency
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -95,6 +96,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                Toggle("Show tooltips (hints)", isOn: $showsTooltips)
             } header: {
                 Text("Hover")
             } footer: {

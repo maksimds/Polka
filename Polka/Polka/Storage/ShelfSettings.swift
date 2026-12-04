@@ -40,6 +40,16 @@ struct ShelfSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.hoverAreaKey) }
     }
 
+    static let showTooltipsKey = "showTooltips"
+    static let defaultShowTooltips = true
+
+    /// Whether the panel's buttons show their tooltips (hints) when the pointer rests
+    /// on them. On until turned off.
+    var showsTooltips: Bool {
+        get { defaults.object(forKey: Self.showTooltipsKey) as? Bool ?? Self.defaultShowTooltips }
+        nonmutating set { defaults.set(newValue, forKey: Self.showTooltipsKey) }
+    }
+
     // MARK: - Appearance
 
     static let panelTransparencyKey = "panelTransparencyPercent"

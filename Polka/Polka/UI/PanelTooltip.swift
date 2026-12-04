@@ -49,6 +49,8 @@ final class TooltipCenter: ObservableObject {
             pending?.cancel()
             pending = nil
             guard pressedID != id else { return }
+            // Settings' "Show tooltips (hints)", read afresh each time.
+            guard ShelfSettings().showsTooltips else { return }
             if shownID != nil || Date().timeIntervalSince(lastHidden) < Self.warmTime {
                 show(id)
             } else {
