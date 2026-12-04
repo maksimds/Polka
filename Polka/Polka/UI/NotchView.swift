@@ -238,6 +238,8 @@ struct NotchView: View {
             }
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeOut(duration: 0.2), value: isCleanShown)
+        // Tooltips stay inside the panel, sliding inward near its sides.
+        .tooltipRoom(width: model.expandedSize.width)
     }
 
     /// Clean's header, on the shelf header's grid so its ends sit where the shelf's
@@ -263,6 +265,7 @@ struct NotchView: View {
                 .overlay {
                     HeaderHoverArea(isActive: isOpen && isCleanShown) { isCleanBackHovered = $0 }
                 }
+                .panelTooltip("Back to the shelf", isHovered: isCleanBackHovered && isOpen, gap: PanelTooltip.headerGap)
                 pathSlash
                 GlassTitle(text: "Clean")
                     .allowsHitTesting(false)
@@ -286,6 +289,7 @@ struct NotchView: View {
                 HeaderHoverArea(isActive: isOpen && isCleanShown) { isCleanReturnHovered = $0 }
                     .padding(-Glass.headerClickMargin)
             }
+            .panelTooltip("Back to the shelf", isHovered: isCleanReturnHovered && isOpen, gap: PanelTooltip.headerGap)
             .fixedSize()
             .frame(width: ShelfItemTile.imageSide, alignment: .trailing)
         }
@@ -546,6 +550,7 @@ struct NotchView: View {
         .overlay {
             HeaderHoverArea(isActive: isOpen) { isUpHovered = $0 }
         }
+        .panelTooltip("Up one level", isHovered: isUpHovered && isShelfShown, gap: PanelTooltip.headerGap)
     }
 
     /// The shelf folder dragged tiles would go into, if any.
@@ -589,6 +594,7 @@ struct NotchView: View {
         .overlay {
             HeaderHoverArea(isActive: isOpen) { isBackHovered = $0 }
         }
+        .panelTooltip("Back to the shelf", isHovered: isBackHovered && isShelfShown, gap: PanelTooltip.headerGap)
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { [geometry = model.gridGeometry] frame in
@@ -625,6 +631,7 @@ struct NotchView: View {
             HeaderHoverArea(isActive: isShelfShown) { isGearHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
+        .panelTooltip("Open Settings", isHovered: isGearHovered && isShelfShown, gap: PanelTooltip.headerGap)
     }
 
     /// The buttons left of the notch: the broom (FR-29), then the coffee cup (FR-28).
@@ -682,6 +689,10 @@ struct NotchView: View {
             .overlay {
                 HeaderHoverArea(isActive: isShelfShown && isShown) { isUpdateHovered = $0 }
             }
+            // As tall as the header's symbols, so its tooltip hangs at the same height.
+            .frame(height: model.notchSize.height)
+            .panelTooltip(updates.offered.map { "Download Polka \($0.version)" },
+                          isHovered: isUpdateHovered && isShelfShown && isShown, gap: PanelTooltip.headerGap)
             Button {
                 updates.skip()
             } label: {
@@ -695,6 +706,7 @@ struct NotchView: View {
                 HeaderHoverArea(isActive: isShelfShown && isShown) { isUpdateDismissHovered = $0 }
                     .padding(-Glass.headerClickMargin)
             }
+            .panelTooltip("Skip this update", isHovered: isUpdateDismissHovered && isShelfShown && isShown, gap: PanelTooltip.headerGap)
         }
     }
 
@@ -722,6 +734,8 @@ struct NotchView: View {
             HeaderHoverArea(isActive: isShelfShown && isShown) { isBroomHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
+        .panelTooltip("Clean up your Mac",
+                      isHovered: isBroomHovered && isShelfShown && isShown, gap: PanelTooltip.headerGap)
     }
 
     /// The coffee cup (FR-28): starts `caffeinate -d`, turning brown with a puff of
@@ -744,6 +758,8 @@ struct NotchView: View {
             HeaderHoverArea(isActive: isShelfShown && isShown) { isCupHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
+        .panelTooltip(caffeinator.isOn ? "Let your display sleep" : "Keep your display awake",
+                      isHovered: isCupHovered && isShelfShown && isShown, gap: PanelTooltip.headerGap)
     }
 
     // MARK: - Drop zone

@@ -18,6 +18,8 @@ struct UninstallerView: View {
     var body: some View {
         VStack(spacing: 6) {
             topBar
+                // Over the list, so the tooltips hanging under its buttons are too.
+                .zIndex(1)
             ZStack {
                 if let app = uninstaller.openApp {
                     UninstallerAppPage(app: app, uninstaller: uninstaller, actions: actions)
@@ -75,7 +77,8 @@ struct UninstallerView: View {
                                          typing.set(true)
                                      },
                                      onClose: closeSearch)
-                    CleanGlassSymbolButton(symbol: "arrow.clockwise", label: "Scan Again", isSmall: true,
+                    CleanGlassSymbolButton(symbol: "arrow.clockwise", label: "Scan Again",
+                                           tooltip: "Scan for apps again", isSmall: true,
                                            isEnabled: uninstaller.phase != .scanning && !uninstaller.isWorking) {
                         uninstaller.scan()
                     }

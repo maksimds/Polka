@@ -19,7 +19,7 @@ struct AddMenuButton: View {
 
     var body: some View {
         // The + turns into an × while its menu is open.
-        HeaderMenuButton(label: "Add New", isActive: isActive, makeMenu: makeMenu) { isOpen, isGlowing in
+        HeaderMenuButton(label: "Add New", tooltip: "Add new items", isActive: isActive, makeMenu: makeMenu) { isOpen, isGlowing in
             GlassHeaderGlyph(height: height, isGlowing: isGlowing, lift: Glass.headerSymbolLift) {
                 PlusCrossGlyph(isCross: isOpen)
             }

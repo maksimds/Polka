@@ -68,6 +68,8 @@ struct TidyUpView: View {
         HStack(spacing: 10) {
             CleanGlassSymbolButton(symbol: "arrow.clockwise",
                                    label: "Scan Again",
+                                   tooltip: "Scan for junk again",
+                                   tooltipEdge: .top,
                                    isEnabled: tidyUp.phase != .scanning && !tidyUp.isWorking) {
                 tidyUp.scan()
             }
@@ -273,6 +275,9 @@ struct CleanGlassSymbolButton: View {
     let symbol: String
     /// Read by VoiceOver.
     let label: String
+    /// What it does, in a few words: shown under it (or over it, `tooltipEdge`) on hover.
+    var tooltip: String?
+    var tooltipEdge: VerticalEdge = .bottom
     var isSmall = false
     var isEnabled = true
     let action: @MainActor () -> Void
@@ -292,6 +297,7 @@ struct CleanGlassSymbolButton: View {
             HeaderHoverArea(isActive: true) { isHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
+        .panelTooltip(tooltip, isHovered: isHovered, edge: tooltipEdge)
         .accessibilityLabel(label)
         .animation(.easeOut(duration: 0.15), value: isEnabled)
     }
