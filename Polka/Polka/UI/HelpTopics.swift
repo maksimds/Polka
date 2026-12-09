@@ -90,7 +90,7 @@ extension HelpTopic {
             blocks: [
                 .heading("Open the shelf"),
                 .paragraph("Move your pointer to the notch. The shelf opens after a moment. Move away and it closes."),
-                .paragraph("On a screen without a notch, Polka shows a small dark bar at the top middle instead. The shelf follows your pointer to whichever screen you're using."),
+                .paragraph("On a screen without a notch, Polka shows a small dark bar at the top middle instead. The shelf follows your pointer to whichever screen you're using. To keep it on one screen only, turn off **Show on all displays** in Settings: Polka then stays at the notch on your MacBook's screen, or on the main display when the lid is closed."),
                 .heading("Settings"),
                 .paragraph("Click the tray icon in the menu bar and choose **Settings**, or click the gear at the top right of the shelf. The **General** tab is where you change how the shelf looks, how quickly it opens, where new files are saved and where screenshots go. The **Nearby Sharing** tab is for sending to other Macs."),
                 .heading("Keep your display awake"),

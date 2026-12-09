@@ -9,6 +9,19 @@ struct ShelfSettings {
         self.defaults = defaults
     }
 
+    // MARK: - Displays
+
+    static let showOnAllDisplaysKey = "showOnAllDisplays"
+    static let defaultShowOnAllDisplays = true
+
+    /// Whether the panel follows the pointer onto every display. Off, it stays on
+    /// Polka's own screen (`NotchGeometry.settingsScreen`) and other displays get no
+    /// notch, hover or drop zone. On until turned off.
+    var showsOnAllDisplays: Bool {
+        get { defaults.object(forKey: Self.showOnAllDisplaysKey) as? Bool ?? Self.defaultShowOnAllDisplays }
+        nonmutating set { defaults.set(newValue, forKey: Self.showOnAllDisplaysKey) }
+    }
+
     // MARK: - Hover
 
     static let hoverDelayKey = "hoverDelayMilliseconds"

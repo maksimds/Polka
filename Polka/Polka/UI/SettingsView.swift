@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage(ShelfSettings.hoverDelayKey) private var storedHoverDelay = ShelfSettings.defaultHoverDelay
     @AppStorage(ShelfSettings.hoverAreaKey) private var hoverArea = ShelfSettings.defaultHoverArea
     @AppStorage(ShelfSettings.showTooltipsKey) private var showsTooltips = ShelfSettings.defaultShowTooltips
+    @AppStorage(ShelfSettings.showOnAllDisplaysKey) private var showsOnAllDisplays = ShelfSettings.defaultShowOnAllDisplays
     @AppStorage(ShelfSettings.panelTransparencyKey) private var storedTransparency = ShelfSettings.defaultPanelTransparency
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -45,11 +46,16 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("General") {
+            Section {
                 Toggle("Open at Login", isOn: Binding(
                     get: { loginItem.isEnabled },
                     set: { loginItem.setEnabled($0) }
                 ))
+                Toggle("Show on all displays", isOn: $showsOnAllDisplays)
+            } header: {
+                Text("General")
+            } footer: {
+                SettingsFootnote(text: "When off, Polka stays at the notch on your MacBook's screen, or on the main display when the lid is closed.")
             }
 
             Section {

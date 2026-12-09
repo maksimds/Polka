@@ -53,6 +53,9 @@ final class NotchPanelController {
     private var hoverTask: Task<Void, Never>?
     private var delayedCollapseTask: Task<Void, Never>?
     private var dragOpenTask: Task<Void, Never>?
+    /// A drag ran past `dragOpenDelay` on a display Polka stays off, so the drop zone
+    /// opens once the drag reaches Polka's own screen.
+    private var isDragOpenWaiting = false
     /// Waits for a click that ended a rename to be over before the keys go back.
     private var keyboardReturnTask: Task<Void, Never>?
     /// Waits for a Mac's minute to pass before its next offer may open the panel.
@@ -288,8 +291,7 @@ final class NotchPanelController {
 
     /// Places the panel on the screen the pointer is on.
     private func layoutPanel() {
-        guard let screen = NotchGeometry.screen(containing: NSEvent.mouseLocation)
-                ?? NotchGeometry.preferredScreen() else {
+        guard let screen = panelScreen() ?? NotchGeometry.preferredScreen() else {
             Log.window.error("No screen available for the notch panel")
             return
         }
@@ -301,11 +303,29 @@ final class NotchPanelController {
     /// one screen at a time. A screen without a notch gets a pill at the top center.
     private func followPointer() {
         guard let geometry,
-              let screen = NotchGeometry.screen(containing: NSEvent.mouseLocation),
+              let screen = panelScreen(),
               // By frame rather than by object, so a screen still counts as the same
               // one if AppKit replaces its NSScreen object.
               screen.frame != geometry.screen.frame else { return }
         place(on: screen)
+    }
+
+    /// The screen the panel belongs on now: the pointer's, or with "Show on all
+    /// displays" off, always Polka's own screen, wherever the pointer is. Read on every
+    /// call, so turning the setting off brings the panel home at the next pointer move
+    /// (Settings already holds it there while open).
+    private func panelScreen() -> NSScreen? {
+        settings.showsOnAllDisplays
+            ? NotchGeometry.screen(containing: NSEvent.mouseLocation)
+            : NotchGeometry.settingsScreen()
+    }
+
+    /// With "Show on all displays" off, the pointer is on a display Polka stays off.
+    private var isPointerOnOtherDisplay: Bool {
+        guard !settings.showsOnAllDisplays,
+              let home = NotchGeometry.settingsScreen(),
+              let here = NotchGeometry.screen(containing: NSEvent.mouseLocation) else { return false }
+        return here.frame != home.frame
     }
 
     /// The pointer in the panel's SwiftUI space: the hosting view fills the panel, and
@@ -999,7 +1019,7 @@ final class NotchPanelController {
         dragOpenTask = Task { [weak self, dragOpenDelay] in
             try? await Task.sleep(for: dragOpenDelay)
             guard !Task.isCancelled else { return }
-            self?.openDropZone()
+            self?.dragOpenDelayPassed()
         }
         // The drag may have started right at the notch.
         dragMoved()
@@ -1017,15 +1037,32 @@ final class NotchPanelController {
             followPointerIfSettled()
             if let geometry, hoverRect(geometry).contains(NSEvent.mouseLocation) {
                 openDropZone()
+            } else if isDragOpenWaiting, !isPointerOnOtherDisplay {
+                // The drag ran long enough on another display and has now come onto
+                // Polka's own, so it opens as it would have there.
+                openDropZone()
             }
         case .draggingOut, .addingLink, .offer:
             break
         }
     }
 
+    /// The drag has run for `dragOpenDelay`. On a display Polka stays off, the drop
+    /// zone waits until the drag comes onto Polka's own screen instead of opening there
+    /// for a drag that may have nothing to do with it.
+    private func dragOpenDelayPassed() {
+        dragOpenTask = nil
+        if isPointerOnOtherDisplay {
+            isDragOpenWaiting = true
+        } else {
+            openDropZone()
+        }
+    }
+
     private func openDropZone() {
         cancelDragOpen()
-        guard dragMonitor.isDragging, model.state == .collapsed || model.state == .expanded else { return }
+        guard dragMonitor.isDragging, model.state == .collapsed || model.state == .expanded,
+              !isPointerOnOtherDisplay else { return }
         // The drop zone opens on the screen the drag is on.
         followPointer()
         let toSend = DropReceiver.itemsToSend(from: NSPasteboard(name: .drag))
@@ -1036,6 +1073,7 @@ final class NotchPanelController {
     private func cancelDragOpen() {
         dragOpenTask?.cancel()
         dragOpenTask = nil
+        isDragOpenWaiting = false
     }
 
     private func startDragSource() {

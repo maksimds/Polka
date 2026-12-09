@@ -40,7 +40,8 @@ struct NotchGeometry {
     }
 
     /// Where Settings opens, with the shelf beside it: the built-in notch display, or
-    /// the main display (the one with the menu bar) when the lid is closed.
+    /// the main display (the one with the menu bar) when the lid is closed. It's also
+    /// the only screen the panel is on while "Show on all displays" is off.
     static func settingsScreen() -> NSScreen? {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens.first
     }

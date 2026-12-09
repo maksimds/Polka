@@ -148,7 +148,7 @@ Click the tray icon in the menu bar and choose **Settings**, or click the gear a
 Click the tray icon in the menu bar and choose **Open at Login**, or turn it on in Settings. Polka will then start every time you log in to your Mac.
 
 ### More than one screen
-The shelf follows your pointer to whichever screen you're using.
+The shelf follows your pointer to whichever screen you're using. To keep Polka on one screen only, turn off **Show on all displays** in Settings. It then stays at the notch on your MacBook's screen, or on the main display when the lid is closed.
 
 ### Updates
 Polka checks for a new version every few hours. When there is one, **New update available** shows under the notch. Open the shelf and click the blue **Update** button at the top, where the broom and coffee cup usually are, to open the download page, then download and install it the same way as the first time. Click the **×** next to it to skip that version; Polka tells you again when the next one comes out.
