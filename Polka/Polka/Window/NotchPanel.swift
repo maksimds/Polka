@@ -18,7 +18,15 @@ final class NotchPanel: NSPanel {
     /// end it on its own.) The controller sets it.
     var endsEditingOnClickElsewhere = false
 
+    /// Moving the pill with Command held (FR-32): gets every left-button press, drag and
+    /// release first, and returns true for one it has taken. The controller sets it.
+    var pillMouse: ((NSEvent) -> Bool)?
+
     override func sendEvent(_ event: NSEvent) {
+        if [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(event.type),
+           pillMouse?(event) == true {
+            return
+        }
         if endsEditingOnClickElsewhere, Self.isPress(event), let field = editedField,
            !field.convert(field.bounds, to: nil).contains(event.locationInWindow) {
             makeFirstResponder(nil)

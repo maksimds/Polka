@@ -50,8 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onClose = { [weak self] in self?.notchController?.settingsClosed() }
         settingsWindow = controller
         let screen = NotchGeometry.settingsScreen()
-        let shelfBottom = notchController?.openForSettings(on: screen)
-        controller.show(on: screen, below: shelfBottom)
+        let shelf = notchController?.openForSettings(on: screen)
+        controller.show(on: screen, avoiding: shelf)
     }
 
     /// caffeinate would end by itself once Polka is gone (`-w`); this ends it at once.

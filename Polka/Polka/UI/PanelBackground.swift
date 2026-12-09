@@ -25,15 +25,23 @@ struct PanelBackground: View {
     /// The shelf is showing. Its shadow waits for the opening to settle.
     let isOpen: Bool
 
-    /// The light along the glass's edge. The top edge is the screen's own, so unlike
-    /// Polka's other glass there's no light there: faint down the sides, a little
-    /// reflection along the bottom.
-    private static let rim = LinearGradient(stops: [
-        .init(color: .white.opacity(0), location: 0),
-        .init(color: .white.opacity(0.1), location: 0.35),
-        .init(color: .white.opacity(0.06), location: 0.75),
-        .init(color: .white.opacity(0.22), location: 1),
-    ], startPoint: .top, endPoint: .bottom)
+    /// The light along the glass's edge. The edge it hangs from is the screen's own, so
+    /// unlike Polka's other glass there's no light there: faint down the sides, a little
+    /// reflection along the far side. Against the left or right side of the screen
+    /// (FR-32) it runs from that side; a floating shelf has light along its top too.
+    private var rim: LinearGradient {
+        let stops: [Gradient.Stop] = [
+            .init(color: .white.opacity(shape.edge == .floating ? 0.18 : 0), location: 0),
+            .init(color: .white.opacity(0.1), location: 0.35),
+            .init(color: .white.opacity(0.06), location: 0.75),
+            .init(color: .white.opacity(0.22), location: 1),
+        ]
+        switch shape.edge {
+        case .top, .floating: return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+        case .left: return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
+        case .right: return LinearGradient(stops: stops, startPoint: .trailing, endPoint: .leading)
+        }
+    }
 
     /// Light falling on the top of the colored glass, gone by the middle. Settings'
     /// preview of the shelf has it too.
@@ -66,8 +74,9 @@ struct PanelBackground: View {
             shadow
             if transparency > 0 {
                 PanelGlass()
-                    // As wide as the ears, which reach past the body's sides.
-                    .padding(.horizontal, -NotchShape.openTopRadius)
+                    // As far as the ears, which reach past the body's sides (or its
+                    // top and bottom, against a side of the screen).
+                    .padding(-NotchShape.openTopRadius)
                     .clipShape(shape)
             }
             if let color {
@@ -80,7 +89,7 @@ struct PanelBackground: View {
             shape.fill(Color.black.opacity(blackOpacity))
             if transparency > 0 || color != nil {
                 // Centered on the outline, so half of it, Glass.rimWidth, is inside.
-                shape.stroke(Self.rim, lineWidth: Glass.rimWidth * 2)
+                shape.stroke(rim, lineWidth: Glass.rimWidth * 2)
                     .clipShape(shape)
                     .opacity(rimOpacity)
             }

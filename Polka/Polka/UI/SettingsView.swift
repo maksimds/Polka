@@ -12,6 +12,8 @@ struct SettingsView: View {
     @AppStorage(ShelfSettings.hoverAreaKey) private var hoverArea = ShelfSettings.defaultHoverArea
     @AppStorage(ShelfSettings.showTooltipsKey) private var showsTooltips = ShelfSettings.defaultShowTooltips
     @AppStorage(ShelfSettings.showOnAllDisplaysKey) private var showsOnAllDisplays = ShelfSettings.defaultShowOnAllDisplays
+    /// Where the bar was moved on screens without a notch (FR-32); empty while it hasn't been.
+    @AppStorage(ShelfSettings.pillPlacementsKey) private var storedPillPlacements = Data()
     @AppStorage(ShelfSettings.panelTransparencyKey) private var storedTransparency = ShelfSettings.defaultPanelTransparency
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -52,10 +54,14 @@ struct SettingsView: View {
                     set: { loginItem.setEnabled($0) }
                 ))
                 Toggle("Show on all displays", isOn: $showsOnAllDisplays)
+                LabeledContent("Bar position") {
+                    Button("Reset") { ShelfSettings().resetPillPlacements() }
+                        .disabled(storedPillPlacements.isEmpty)
+                }
             } header: {
                 Text("General")
             } footer: {
-                SettingsFootnote(text: "When off, Polka stays at the notch on your MacBook's screen, or on the main display when the lid is closed.")
+                SettingsFootnote(text: "When off, Polka stays at the notch on your MacBook's screen, or on the main display when the lid is closed. On a screen without a notch, hold Command and drag Polka's bar to move it. Reset puts it back in the middle of the menu bar.")
             }
 
             Section {

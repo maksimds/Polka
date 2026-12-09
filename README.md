@@ -7,7 +7,7 @@ https://github.com/user-attachments/assets/358d77d9-b721-4286-b20f-651b5e555607
 ## What you need
 
 - A Mac with macOS 14 Sonoma or newer.
-- A MacBook with a notch is best, but any Mac works. Screens without a notch get a small dark bar at the top middle instead.
+- A MacBook with a notch is best, but any Mac works. Screens without a notch get a small dark bar at the top middle instead, which you can move anywhere.
 - To send things to another Mac, Polka on both Macs and Wi-Fi turned on. They don't need to be on the same network.
 
 ## Download and open
@@ -146,6 +146,9 @@ Click the tray icon in the menu bar and choose **Settings**, or click the gear a
 
 ### Start Polka automatically
 Click the tray icon in the menu bar and choose **Open at Login**, or turn it on in Settings. Polka will then start every time you log in to your Mac.
+
+### Moving the bar on a screen without a notch
+On a screen without a notch, Polka is a small dark bar at the top middle. To move it, hold **Command** and drag it. Drop it along the top, against the left or right side, where it stands upright and the shelf slides out sideways, or anywhere else on the screen. Each screen remembers its own spot. To put every bar back in the middle of the menu bar, click **Reset** next to **Bar position** in Settings.
 
 ### More than one screen
 The shelf follows your pointer to whichever screen you're using. To keep Polka on one screen only, turn off **Show on all displays** in Settings. It then stays at the notch on your MacBook's screen, or on the main display when the lid is closed.
