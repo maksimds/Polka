@@ -237,7 +237,10 @@ extension HelpTopic {
                 .paragraph("Right-click a folder and choose **Compress** to make a .zip of it. A folder from your Mac gets its zip next to it, and a folder on the shelf gets it in your save folder. The zip is added to the shelf next to the folder."),
                 .heading("Screenshots"),
                 .paragraph("In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them, and their files are saved in your save folder instead of the Desktop."),
-                .paragraph("Your Mac may ask once if Polka can save to a folder like Documents or Desktop. Click **Allow**."),
+                .heading("Downloads"),
+                .paragraph("In Settings, turn on **Add Downloads to Polka**. Each new file in your Downloads folder, from any browser, AirDrop or Mail, then goes onto the shelf as soon as it has finished downloading. Downloads your browser saves somewhere else, like the Desktop, go onto the shelf too. The files stay where they were saved, and removing their items leaves them there."),
+                .paragraph("Files you had before turning it on aren't added, but downloads that arrive while Polka is closed are added when it opens."),
+                .paragraph("Your Mac may ask once if Polka can save to a folder like Documents or Desktop, or read your Downloads folder. Click **Allow**."),
             ]),
         HelpTopic(
             id: "nearby",

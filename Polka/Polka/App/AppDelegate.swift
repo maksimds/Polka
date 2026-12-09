@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var folderCompressor: FolderCompressor?
     private var linkPreviewFetcher: LinkPreviewFetcher?
     private var screenshotCatcher: ScreenshotCatcher?
+    private var downloadCatcher: DownloadCatcher?
     private var settingsWindow: SettingsWindowController?
 
     /// One switch shared by the menu bar menu and the Settings window, so they always agree.
@@ -45,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showSettings() {
         let controller = settingsWindow ?? SettingsWindowController(loginItem: loginItem,
                                                                     screenshots: screenshotCatcher,
+                                                                    downloads: downloadCatcher,
                                                                     nearby: nearby,
                                                                     focus: focus)
         controller.onClose = { [weak self] in self?.notchController?.settingsClosed() }
@@ -58,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         caffeinator.stop()
         copyKeeper?.letGoOfUndo()
+        // Downloads saved after this are found at the next launch.
+        downloadCatcher?.saveProgress()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -140,6 +144,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             catcher.saver = fileSaver
             catcher.start()
             screenshotCatcher = catcher
+        }
+
+        // Downloads too (FR-33): the next hover opens scrolled to them.
+        if let downloads = DownloadCatcher.standardFolder() {
+            let catcher = DownloadCatcher(store: store,
+                                          folder: downloads,
+                                          seenFile: locations?.downloadsSeenFile)
+            catcher.onAdded = { [weak controller] ids in controller?.reveal(ids) }
+            catcher.start()
+            downloadCatcher = catcher
         }
 
         nearby.start()

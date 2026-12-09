@@ -42,6 +42,7 @@ struct SettingsRootView: View {
     @ObservedObject var model: SettingsTabModel
     let loginItem: LoginItem
     let screenshots: ScreenshotCatcher?
+    let downloads: DownloadCatcher?
     let nearby: NearbyService
 
     var body: some View {
@@ -49,7 +50,7 @@ struct SettingsRootView: View {
             SettingsTabBar(selection: $model.tab)
                 .padding(.top, 4)
             switch model.tab {
-            case .general: SettingsView(loginItem: loginItem, screenshots: screenshots)
+            case .general: SettingsView(loginItem: loginItem, screenshots: screenshots, downloads: downloads)
             case .nearby: NearbySettingsView(nearby: nearby)
             }
         }

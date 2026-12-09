@@ -14,6 +14,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private let loginItem: LoginItem
     private let screenshots: ScreenshotCatcher?
+    private let downloads: DownloadCatcher?
     /// Looks for Macs nearby only while the Nearby Sharing tab shows, for its list.
     private let nearby: NearbyService
     private var isBrowsing = false
@@ -34,9 +35,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// this lets it go.
     var onClose: (@MainActor () -> Void)?
 
-    init(loginItem: LoginItem, screenshots: ScreenshotCatcher?, nearby: NearbyService, focus: FocusReturner) {
+    init(loginItem: LoginItem,
+         screenshots: ScreenshotCatcher?,
+         downloads: DownloadCatcher? = nil,
+         nearby: NearbyService,
+         focus: FocusReturner) {
         self.loginItem = loginItem
         self.screenshots = screenshots
+        self.downloads = downloads
         self.nearby = nearby
         self.focus = focus
         super.init()
@@ -76,6 +82,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         loginItem.refresh()
         // The Screenshot toolbar may have picked another save location since.
         screenshots?.refresh()
+        // Access to Downloads may have been allowed since.
+        downloads?.refresh()
 
         window.show()
         if isOpening {
@@ -157,7 +165,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     private func root(showing model: SettingsTabModel) -> SettingsRootView {
-        SettingsRootView(model: model, loginItem: loginItem, screenshots: screenshots, nearby: nearby)
+        SettingsRootView(model: model, loginItem: loginItem, screenshots: screenshots, downloads: downloads, nearby: nearby)
     }
 
     private func tabChanged() {

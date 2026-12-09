@@ -109,6 +109,9 @@ Right-click a picture, PDF, video or audio file and choose **Reduce File Size** 
 ### Screenshots
 In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them, and are saved in the same folder as other new files.
 
+### Downloads
+In Settings, turn on **Add Downloads to Polka**. Each new file in your Downloads folder, from any browser, AirDrop or Mail, then goes onto the shelf as soon as it has finished downloading. Downloads your browser saves somewhere else, like the Desktop, go onto the shelf too. The files stay where they were saved, and removing their items leaves them there. Files you had before turning it on aren't added, but downloads that arrive while Polka is closed are added when it opens.
+
 ### Send to a Mac nearby
 Polka can send items straight to another Mac's shelf, without AirDrop.
 
@@ -142,7 +145,7 @@ Click the broom just left of the coffee cup on the open shelf. It sweeps, and th
 Polka always asks before it moves anything to the Trash, empties it, or uninstalls an app, and anything moved to the Trash can be put back until you empty it. Some places, like Mail's attachments and other apps' data, need **Full Disk Access**. Click **Allow…** and turn on Polka in System Settings. Only the Uninstaller ever asks for your administrator password. If macOS keeps Polka from deleting an app, turn on Polka in **System Settings** › **Privacy & Security** › **App Management**.
 
 ### Settings
-Click the tray icon in the menu bar and choose **Settings**, or click the gear at the top right of the shelf. The **General** tab is where you change how the shelf looks, how quickly it opens, how close to the notch your pointer needs to be, where new files are saved and where screenshots go. The **Nearby Sharing** tab is for sending to other Macs.
+Click the tray icon in the menu bar and choose **Settings**, or click the gear at the top right of the shelf. The **General** tab is where you change how the shelf looks, how quickly it opens, how close to the notch your pointer needs to be, where new files are saved, where screenshots go and whether downloads go on the shelf. The **Nearby Sharing** tab is for sending to other Macs.
 
 ### Start Polka automatically
 Click the tray icon in the menu bar and choose **Open at Login**, or turn it on in Settings. Polka will then start every time you log in to your Mac.
