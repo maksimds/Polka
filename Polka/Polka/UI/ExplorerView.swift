@@ -47,6 +47,8 @@ struct ExplorerView: View {
     var body: some View {
         VStack(spacing: 6) {
             pathBar
+                // Over the list, so the tooltips hanging under its buttons are too.
+                .zIndex(1)
             content
         }
         .overlay { questionCard }
@@ -92,7 +94,8 @@ struct ExplorerView: View {
                                      typing.set(true)
                                  },
                                  onClose: closeSearch)
-                CleanGlassSymbolButton(symbol: "arrow.clockwise", label: "Measure Again", isSmall: true,
+                CleanGlassSymbolButton(symbol: "arrow.clockwise", label: "Measure Again",
+                                       tooltip: "Measure sizes again", isSmall: true,
                                        isEnabled: !explorer.isWorking) {
                     explorer.measureAgain()
                 }

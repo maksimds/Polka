@@ -14,6 +14,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private let loginItem: LoginItem
     private let screenshots: ScreenshotCatcher?
+    private let downloads: DownloadCatcher?
     /// Looks for Macs nearby only while the Nearby Sharing tab shows, for its list.
     private let nearby: NearbyService
     private var isBrowsing = false
@@ -34,9 +35,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// this lets it go.
     var onClose: (@MainActor () -> Void)?
 
-    init(loginItem: LoginItem, screenshots: ScreenshotCatcher?, nearby: NearbyService, focus: FocusReturner) {
+    init(loginItem: LoginItem,
+         screenshots: ScreenshotCatcher?,
+         downloads: DownloadCatcher? = nil,
+         nearby: NearbyService,
+         focus: FocusReturner) {
         self.loginItem = loginItem
         self.screenshots = screenshots
+        self.downloads = downloads
         self.nearby = nearby
         self.focus = focus
         super.init()
@@ -56,26 +62,28 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         fit(window, animate: true)
     }
 
-    /// Opens on `screen` (the pointer's if nil), below `top` if given: the bottom of the
-    /// open shelf, which floats above normal windows and would cover Settings' top.
+    /// Opens on `screen` (the pointer's if nil), clear of `shelf` if given: the open
+    /// shelf's window, which floats above normal windows and would cover Settings' top.
     ///
     /// It opens over the app you're in, on the Space you're on, full-screen apps
     /// included, without making Polka the active app (`PolkaWindow`), rather than
     /// macOS taking you to the desktop.
-    func show(on screen: NSScreen? = nil, below top: CGFloat? = nil) {
+    func show(on screen: NSScreen? = nil, avoiding shelf: CGRect? = nil) {
         focus.rememberFrontmostApp()
         let window = self.window ?? makeWindow()
         self.window = window
         let isOpening = !window.isVisible
         if isOpening {
             let screen = screen ?? NotchGeometry.screen(containing: NSEvent.mouseLocation)
-            area = screen.map { Self.area(on: $0, below: top) }
+            area = screen.map { Self.area(on: $0, avoiding: shelf) }
             fit(window, animate: false)
             place(window, area: area)
         }
         loginItem.refresh()
         // The Screenshot toolbar may have picked another save location since.
         screenshots?.refresh()
+        // Access to Downloads may have been allowed since.
+        downloads?.refresh()
 
         window.show()
         if isOpening {
@@ -104,13 +112,33 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in self?.onClose?() }
     }
 
-    /// The screen's room for windows, with its top lowered to `top` if that's lower.
-    static func area(on screen: NSScreen, below top: CGFloat?) -> NSRect {
-        var area = screen.visibleFrame
-        if let top, top < area.maxY, top > area.minY {
-            area.size.height = top - area.minY
+    /// The screen's room for windows, clear of the shelf's window.
+    static func area(on screen: NSScreen, avoiding shelf: CGRect?) -> NSRect {
+        area(in: screen.visibleFrame, avoiding: shelf)
+    }
+
+    /// Under a shelf hanging from the top of the screen, as it always was. A shelf moved
+    /// elsewhere on a screen without a notch (FR-32) leaves room beside it, above it or
+    /// below it: the tallest of those Settings fits across, else the largest.
+    static func area(in visible: NSRect, avoiding shelf: CGRect?) -> NSRect {
+        guard let shelf, shelf.intersects(visible) else { return visible }
+        var below = visible
+        below.size.height = max(0, shelf.minY - visible.minY)
+        if shelf.maxY >= visible.maxY, below.height > 0 { return below }
+        var above = visible
+        above.origin.y = min(visible.maxY, shelf.maxY)
+        above.size.height = visible.maxY - above.minY
+        var left = visible
+        left.size.width = max(0, shelf.minX - visible.minX)
+        var right = visible
+        right.origin.x = min(visible.maxX, shelf.maxX)
+        right.size.width = visible.maxX - right.minX
+        let parts = [below, above, left, right]
+        if let tallest = parts.filter({ $0.width >= SettingsView.width + 40 && $0.height > 0 })
+            .max(by: { $0.height < $1.height }) {
+            return tallest
         }
-        return area
+        return parts.max { $0.width * $0.height < $1.width * $1.height } ?? visible
     }
 
     // MARK: - Private
@@ -137,7 +165,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     private func root(showing model: SettingsTabModel) -> SettingsRootView {
-        SettingsRootView(model: model, loginItem: loginItem, screenshots: screenshots, nearby: nearby)
+        SettingsRootView(model: model, loginItem: loginItem, screenshots: screenshots, downloads: downloads, nearby: nearby)
     }
 
     private func tabChanged() {

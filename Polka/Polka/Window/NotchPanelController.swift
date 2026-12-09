@@ -38,6 +38,23 @@ final class NotchPanelController {
 
     private var mouseMonitors: [Any] = []
     private var screenObserver: NSObjectProtocol?
+    private var pillResetObserver: NSObjectProtocol?
+    /// Settings put every pill back in its standard place (FR-32): the panel is placed
+    /// again the next time it may move.
+    private var pillsWereReset = false
+    /// The pill being dragged with Command held (FR-32), from the press to the release.
+    private var pillMove: PillMove?
+    /// Watches Command while the pointer rests on a pill that can be moved, since no
+    /// event says Command was pressed then without Accessibility access.
+    private var pillGrabTimer: Timer?
+
+    private struct PillMove {
+        let screen: NSScreen
+        /// From the pointer to the pill's middle when it was picked up, so the pill
+        /// doesn't jump under the pointer.
+        let offset: CGVector
+        var placement: PillPlacement
+    }
     private var keyObserver: NSObjectProtocol?
     private var menuObservers: [NSObjectProtocol] = []
     /// A menu is open: a header symbol's ("Sort By", "Add New") or a tile's right-click
@@ -53,6 +70,9 @@ final class NotchPanelController {
     private var hoverTask: Task<Void, Never>?
     private var delayedCollapseTask: Task<Void, Never>?
     private var dragOpenTask: Task<Void, Never>?
+    /// A drag ran past `dragOpenDelay` on a display Polka stays off, so the drop zone
+    /// opens once the drag reaches Polka's own screen.
+    private var isDragOpenWaiting = false
     /// Waits for a click that ended a rename to be over before the keys go back.
     private var keyboardReturnTask: Task<Void, Never>?
     /// Waits for a Mac's minute to pass before its next offer may open the panel.
@@ -208,6 +228,9 @@ final class NotchPanelController {
         }
         dropView.embed(hostingView)
         panel.contentView = dropView
+        panel.pillMouse = { [weak self] event in
+            self?.handlePillMouse(event) ?? false
+        }
         self.panel = panel
 
         layoutPanel()
@@ -288,8 +311,7 @@ final class NotchPanelController {
 
     /// Places the panel on the screen the pointer is on.
     private func layoutPanel() {
-        guard let screen = NotchGeometry.screen(containing: NSEvent.mouseLocation)
-                ?? NotchGeometry.preferredScreen() else {
+        guard let screen = panelScreen() ?? NotchGeometry.preferredScreen() else {
             Log.window.error("No screen available for the notch panel")
             return
         }
@@ -300,12 +322,32 @@ final class NotchPanelController {
     /// panel that moves rather than one per screen, since the pointer can only be on
     /// one screen at a time. A screen without a notch gets a pill at the top center.
     private func followPointer() {
-        guard let geometry,
-              let screen = NotchGeometry.screen(containing: NSEvent.mouseLocation),
-              // By frame rather than by object, so a screen still counts as the same
-              // one if AppKit replaces its NSScreen object.
-              screen.frame != geometry.screen.frame else { return }
-        place(on: screen)
+        guard let geometry, pillMove == nil, let screen = panelScreen() else { return }
+        // By frame rather than by object, so a screen still counts as the same one if
+        // AppKit replaces its NSScreen object. On the same screen, its pill may have
+        // been put back by Settings' Reset since (FR-32).
+        if screen.frame != geometry.screen.frame || pillsWereReset {
+            pillsWereReset = false
+            place(on: screen)
+        }
+    }
+
+    /// The screen the panel belongs on now: the pointer's, or with "Show on all
+    /// displays" off, always Polka's own screen, wherever the pointer is. Read on every
+    /// call, so turning the setting off brings the panel home at the next pointer move
+    /// (Settings already holds it there while open).
+    private func panelScreen() -> NSScreen? {
+        settings.showsOnAllDisplays
+            ? NotchGeometry.screen(containing: NSEvent.mouseLocation)
+            : NotchGeometry.settingsScreen()
+    }
+
+    /// With "Show on all displays" off, the pointer is on a display Polka stays off.
+    private var isPointerOnOtherDisplay: Bool {
+        guard !settings.showsOnAllDisplays,
+              let home = NotchGeometry.settingsScreen(),
+              let here = NotchGeometry.screen(containing: NSEvent.mouseLocation) else { return false }
+        return here.frame != home.frame
     }
 
     /// The pointer in the panel's SwiftUI space: the hosting view fills the panel, and
@@ -323,32 +365,76 @@ final class NotchPanelController {
         followPointer()
     }
 
-    private func place(on screen: NSScreen) {
+    /// Puts the panel on `screen`, with the pill where it was last put there (FR-32), or
+    /// at `placement` while it's being moved.
+    private func place(on screen: NSScreen, placement: PillPlacement? = nil) {
         guard let panel else { return }
-        let geometry = NotchGeometry(screen: screen)
+        let geometry = placement.map { NotchGeometry(screen: screen, placement: $0) }
+            ?? NotchGeometry(screen: screen)
         self.geometry = geometry
-        model.notchSize = geometry.notchRect.size
-        model.hasNotch = geometry.hasNotch
+        // While the pill is moved, the window covers the screen and stays put, so only
+        // the shape moves, drawn by SwiftUI, rather than the window and the shape in
+        // two steps that can land a frame apart.
+        let frame = pillMove != nil ? screen.frame : panelFrame(for: geometry)
+        let layout = shapeLayout(for: geometry, in: frame)
+        var transaction = Transaction()
+        // Only a moved pill changing edge glides; anywhere else the window jumps.
+        transaction.disablesAnimations = pillMove == nil
+        withTransaction(transaction) {
+            // Lying flat, even upright against a side: the header strip is laid out from it.
+            let size = geometry.notchRect.size
+            model.notchSize = geometry.edge.isVertical ? CGSize(width: size.height, height: size.width) : size
+            model.hasNotch = geometry.hasNotch
+            if model.shapeLayout != layout { model.shapeLayout = layout }
+        }
 
-        panel.setFrame(panelFrame(for: geometry), display: true)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
         updateBox()
 
+        guard pillMove == nil else { return }
         Log.window.info("""
             Panel placed. Notch: \(String(describing: geometry.notchRect), privacy: .public), \
-            hasNotch: \(geometry.hasNotch), screen: \(screen.localizedName, privacy: .public)
+            hasNotch: \(geometry.hasNotch), edge: \(geometry.edge.rawValue, privacy: .public), \
+            screen: \(screen.localizedName, privacy: .public)
             """)
     }
 
     /// The panel is fixed at the largest size; SwiftUI animates the shape inside it.
-    /// It's bigger than the open shelf, with room for the shadow, and while the shelf
-    /// is open all of it takes clicks, the clear part too.
+    /// It's bigger than the open shelf and the pill together, with room for the shadow,
+    /// and while the shelf is open all of it takes clicks, the clear part too. It never
+    /// reaches past the screen: at the top, it hangs from it.
     private func panelFrame(for geometry: NotchGeometry) -> CGRect {
-        let size = CGSize(width: model.expandedSize.width + 80,
-                          height: model.expandedSize.height + 40)
-        return CGRect(x: geometry.notchRect.midX - size.width / 2,
-                      y: geometry.screen.frame.maxY - size.height,
-                      width: size.width,
-                      height: size.height)
+        let room: CGFloat = 40
+        let shapes = geometry.expandedRect(size: model.expandedSize).union(geometry.notchRect)
+        return shapes.insetBy(dx: -room, dy: -room).intersection(geometry.screen.frame)
+    }
+
+    /// Where the closed and the open shape are attached in a panel window at `frame`
+    /// (FR-32): the middle of the edge they grow from, turned into the window's SwiftUI
+    /// space, which measures from the top left.
+    private func shapeLayout(for geometry: NotchGeometry, in frame: CGRect) -> PanelShapeLayout {
+        let pill = geometry.notchRect
+        let open = geometry.expandedRect(size: model.expandedSize)
+        let upward = geometry.opensUpward(model.expandedSize)
+        func local(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: x - frame.minX, y: frame.maxY - y)
+        }
+        var layout = PanelShapeLayout(edge: geometry.edge, opensUpward: upward)
+        switch geometry.edge {
+        case .top:
+            layout.closedAnchor = local(pill.midX, pill.maxY)
+            layout.openAnchor = local(open.midX, open.maxY)
+        case .left:
+            layout.closedAnchor = local(pill.minX, pill.midY)
+            layout.openAnchor = local(open.minX, open.midY)
+        case .right:
+            layout.closedAnchor = local(pill.maxX, pill.midY)
+            layout.openAnchor = local(open.maxX, open.midY)
+        case .floating:
+            layout.closedAnchor = local(pill.midX, upward ? pill.minY : pill.maxY)
+            layout.openAnchor = local(open.midX, upward ? open.minY : open.maxY)
+        }
+        return layout
     }
 
     private func observeScreenChanges() {
@@ -360,6 +446,19 @@ final class NotchPanelController {
             MainActor.assumeIsolated {
                 Log.window.info("Screen parameters changed, re-laying out")
                 self?.layoutPanel()
+            }
+        }
+        pillResetObserver = NotificationCenter.default.addObserver(
+            forName: ShelfSettings.pillPlacementsResetNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.pillsWereReset = true
+                    if self.model.state == .collapsed { self.followPointer() }
+                }
             }
         }
     }
@@ -398,14 +497,13 @@ final class NotchPanelController {
     // MARK: - Settings
 
     /// Settings is opening on `screen`: the shelf opens there too and stays open until
-    /// Settings closes. Returns where the panel's bottom will be, in screen points, so
-    /// Settings can sit below it. The panel's window, not the shelf: its clear room
-    /// under the shelf takes clicks too, and covered Settings' title bar, close button
-    /// and all.
+    /// Settings closes. Returns where the panel's window will be, in screen points, so
+    /// Settings can stay clear of it. The window, not the shelf: its clear room around
+    /// the shelf takes clicks too, and covered Settings' title bar, close button and all.
     ///
     /// A shelf open on another display closes there first, and opens on this one once
     /// it has shrunk, as the panel only ever moves while closed.
-    func openForSettings(on screen: NSScreen?) -> CGFloat? {
+    func openForSettings(on screen: NSScreen?) -> CGRect? {
         isSettingsOpen = true
         cancelHover()
         settingsMoveTask?.cancel()
@@ -433,7 +531,7 @@ final class NotchPanelController {
         } else {
             expandForSettings()
         }
-        return panelFrame(for: NotchGeometry(screen: target)).minY
+        return panelFrame(for: NotchGeometry(screen: target))
     }
 
     private func expandForSettings() {
@@ -803,12 +901,16 @@ final class NotchPanelController {
             updateShortcuts()
         }
         followPointerIfSettled()
+        updatePillGrab()
         guard let geometry else { return }
         let point = NSEvent.mouseLocation
 
         switch model.state {
         case .collapsed:
-            if hoverRect(geometry).contains(point) {
+            if model.isPillGrabbed {
+                // Command is held to move the pill, not to open it.
+                cancelHover()
+            } else if hoverRect(geometry).contains(point) {
                 scheduleExpand()
             } else {
                 cancelHover()
@@ -877,7 +979,7 @@ final class NotchPanelController {
 
     private func expandIfStillHovering() {
         hoverTask = nil
-        guard let geometry, model.state == .collapsed,
+        guard let geometry, model.state == .collapsed, !model.isPillGrabbed,
               hoverRect(geometry).contains(NSEvent.mouseLocation) else {
             cancelHover()
             return
@@ -906,8 +1008,110 @@ final class NotchPanelController {
         if !ignores, state == .expanded, isSettingsOpen, let geometry, !isPointerNearPanel(geometry) {
             ignores = true
         }
+        // A pill that Command is held over, or that's being moved, takes the press.
+        if pillMove != nil || (state == .collapsed && model.isPillGrabbed) {
+            ignores = false
+        }
         if panel.ignoresMouseEvents != ignores {
             panel.ignoresMouseEvents = ignores
+        }
+    }
+
+    // MARK: - Moving the pill (FR-32)
+
+    /// A pill that can be picked up is under the pointer: no notch, the panel closed.
+    private var isPointerOnMovablePill: Bool {
+        guard let geometry, !geometry.hasNotch, model.state == .collapsed else { return false }
+        return geometry.notchRect.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation)
+    }
+
+    /// While the pointer is on a pill that can be moved, Command is watched, since no
+    /// event says it's pressed while the pointer stays still: Polka only hears another
+    /// app's keys with Accessibility access, which it doesn't ask for.
+    private func updatePillGrab() {
+        guard pillMove == nil else { return }
+        if isPointerOnMovablePill {
+            if pillGrabTimer == nil {
+                let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.checkPillGrab() }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                pillGrabTimer = timer
+            }
+            checkPillGrab()
+        } else {
+            stopPillGrabTimer()
+            setPillGrabbed(false)
+        }
+    }
+
+    private func checkPillGrab() {
+        guard pillMove == nil else { return }
+        guard isPointerOnMovablePill else {
+            stopPillGrabTimer()
+            setPillGrabbed(false)
+            return
+        }
+        setPillGrabbed(NSEvent.modifierFlags.contains(.command))
+    }
+
+    private func stopPillGrabTimer() {
+        pillGrabTimer?.invalidate()
+        pillGrabTimer = nil
+    }
+
+    private func setPillGrabbed(_ grabbed: Bool) {
+        guard model.isPillGrabbed != grabbed else { return }
+        model.isPillGrabbed = grabbed
+        if grabbed { cancelHover() }
+        updateMouseEvents()
+    }
+
+    /// The panel's left-button presses, drags and releases, first (`NotchPanel.pillMouse`).
+    /// A press with Command on a grabbed pill picks it up; the drags move it, snapping
+    /// onto an edge near one; the release leaves it there and remembers it for that
+    /// display. Anything else is left to the panel.
+    private func handlePillMouse(_ event: NSEvent) -> Bool {
+        switch event.type {
+        case .leftMouseDown:
+            guard pillMove == nil, model.isPillGrabbed, event.modifierFlags.contains(.command),
+                  let geometry, !geometry.hasNotch else { return false }
+            let pointer = NSEvent.mouseLocation
+            let pill = geometry.notchRect
+            pillMove = PillMove(screen: geometry.screen,
+                                offset: CGVector(dx: pill.midX - pointer.x, dy: pill.midY - pointer.y),
+                                placement: geometry.placement)
+            stopPillGrabTimer()
+            cancelHover()
+            // The window takes the whole screen while the pill moves.
+            place(on: geometry.screen, placement: geometry.placement)
+            updateMouseEvents()
+            Log.window.info("Pill picked up")
+            return true
+        case .leftMouseDragged:
+            guard var move = pillMove else { return false }
+            guard let layout = geometry?.pillLayout else { return true }
+            let pointer = NSEvent.mouseLocation
+            let center = CGPoint(x: pointer.x + move.offset.dx, y: pointer.y + move.offset.dy)
+            let placement = layout.placement(forCenter: center, pointer: pointer)
+            if placement != move.placement {
+                move.placement = placement
+                pillMove = move
+                place(on: move.screen, placement: placement)
+            }
+            return true
+        case .leftMouseUp:
+            guard let move = pillMove else { return false }
+            pillMove = nil
+            settings.setPillPlacement(move.placement, forDisplay: NotchGeometry.displayKey(for: move.screen))
+            place(on: move.screen)
+            Log.window.info("Pill put down: \(move.placement.edge.rawValue, privacy: .public)")
+            // Command may still be held, with the pointer on the pill where it landed.
+            updatePillGrab()
+            updateMouseEvents()
+            return true
+        default:
+            return false
         }
     }
 
@@ -917,7 +1121,7 @@ final class NotchPanelController {
     /// and the update sign under the closed notch while it shows (FR-30).
     private func hoverRect(_ geometry: NotchGeometry) -> CGRect {
         geometry.hoverRect(area: settings.hoverArea,
-                           extraBelow: model.isUpdateSignShown ? NotchViewModel.updateSignHeight : 0)
+                           extraBelow: model.showsUpdateSign ? NotchViewModel.updateSignHeight : 0)
     }
 
     private func isPointerNearPanel(_ geometry: NotchGeometry) -> Bool {
@@ -999,7 +1203,7 @@ final class NotchPanelController {
         dragOpenTask = Task { [weak self, dragOpenDelay] in
             try? await Task.sleep(for: dragOpenDelay)
             guard !Task.isCancelled else { return }
-            self?.openDropZone()
+            self?.dragOpenDelayPassed()
         }
         // The drag may have started right at the notch.
         dragMoved()
@@ -1017,15 +1221,32 @@ final class NotchPanelController {
             followPointerIfSettled()
             if let geometry, hoverRect(geometry).contains(NSEvent.mouseLocation) {
                 openDropZone()
+            } else if isDragOpenWaiting, !isPointerOnOtherDisplay {
+                // The drag ran long enough on another display and has now come onto
+                // Polka's own, so it opens as it would have there.
+                openDropZone()
             }
         case .draggingOut, .addingLink, .offer:
             break
         }
     }
 
+    /// The drag has run for `dragOpenDelay`. On a display Polka stays off, the drop
+    /// zone waits until the drag comes onto Polka's own screen instead of opening there
+    /// for a drag that may have nothing to do with it.
+    private func dragOpenDelayPassed() {
+        dragOpenTask = nil
+        if isPointerOnOtherDisplay {
+            isDragOpenWaiting = true
+        } else {
+            openDropZone()
+        }
+    }
+
     private func openDropZone() {
         cancelDragOpen()
-        guard dragMonitor.isDragging, model.state == .collapsed || model.state == .expanded else { return }
+        guard dragMonitor.isDragging, model.state == .collapsed || model.state == .expanded,
+              !isPointerOnOtherDisplay else { return }
         // The drop zone opens on the screen the drag is on.
         followPointer()
         let toSend = DropReceiver.itemsToSend(from: NSPasteboard(name: .drag))
@@ -1036,6 +1257,7 @@ final class NotchPanelController {
     private func cancelDragOpen() {
         dragOpenTask?.cancel()
         dragOpenTask = nil
+        isDragOpenWaiting = false
     }
 
     private func startDragSource() {
@@ -1158,8 +1380,8 @@ final class NotchPanelController {
         showNextOffer()
     }
 
-    /// Tiles from a remembered Mac arrived while something was going on on the panel.
-    /// It opens to show them once that ends.
+    /// Tiles from a remembered Mac or "Add to Polka" arrived while something was going
+    /// on on the panel. It opens to show them once that ends.
     private var arrivalWaiting = false
 
     private func received(_ items: [NearbyReceivedItem], from senderName: String, withoutAsking: Bool) {
@@ -1181,13 +1403,25 @@ final class NotchPanelController {
         showNextOffer()
     }
 
+    /// "Add to Polka" from Finder's right-click menu or another app's Services menu
+    /// (FR-34, `AddToPolkaService`): it goes on the shelf, which opens by itself to show
+    /// it and closes 3 s later if the pointer is away, as for a remembered Mac's tiles.
+    func addFromService(_ contents: Pasteable, image: PastedImage?) {
+        Task {
+            await model.addFromService(contents, image: image)
+            arrivalWaiting = true
+            showNextOffer()
+        }
+    }
+
     /// A message in the panel, from outside it (`FileSaver`).
     func showNotice(_ message: String) {
         model.showNotice(message)
     }
 
     /// Opens the shelf by itself to show what a remembered Mac sent (NS-18), scrolled
-    /// to it under the message naming the sender, as an offer opens the panel: never
+    /// to it under the message naming the sender, or what "Add to Polka" added (FR-34),
+    /// as an offer opens the panel: never
     /// in the middle of something, and without taking the keys. It closes 3 s later
     /// unless the pointer comes to it. An open shelf only scrolls to it.
     private func showArrival() {
@@ -1196,7 +1430,7 @@ final class NotchPanelController {
         guard model.state == .collapsed else { return }
         followPointer()
         model.state = .expanded
-        Log.window.info("Showing what a remembered Mac sent")
+        Log.window.info("Showing what arrived on the shelf")
         if let geometry, !isPointerNearPanel(geometry) { scheduleDelayedCollapse() }
     }
 
@@ -1381,8 +1615,14 @@ final class NotchPanelController {
         if box.model.macs != macs { box.model.macs = macs }
         let isDragging = (!tiles.isEmpty || incoming) && !macs.isEmpty
         if box.model.isDragging != isDragging { box.model.isDragging = isDragging }
-        box.place(beside: geometry.expandedRect(size: model.expandedSize),
-                  top: geometry.screen.frame.maxY - geometry.notchRect.height)
+        let shelf = geometry.expandedRect(size: model.expandedSize)
+        // Hanging from the menu bar's bottom beside a shelf at the top, level with the
+        // shelf's top elsewhere (FR-32), on whichever side has room.
+        let top = geometry.edge == .top ? geometry.screen.frame.maxY - model.notchSize.height : shelf.maxY
+        let roomOnLeft = shelf.minX - geometry.screen.visibleFrame.minX
+        let onRight = geometry.edge == .left
+            || (geometry.edge != .right && roomOnLeft < NearbyBoxView.size(rows: 1).width + 24)
+        box.place(beside: shelf, top: top, onRight: onRight)
     }
 
     /// Stop Sending: the Send To a tile is in.

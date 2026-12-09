@@ -90,7 +90,8 @@ extension HelpTopic {
             blocks: [
                 .heading("Open the shelf"),
                 .paragraph("Move your pointer to the notch. The shelf opens after a moment. Move away and it closes."),
-                .paragraph("On a screen without a notch, Polka shows a small dark bar at the top middle instead. The shelf follows your pointer to whichever screen you're using."),
+                .paragraph("On a screen without a notch, Polka shows a small dark bar at the top middle instead. To move it, hold **Command** and drag it: along the top, against the left or right side, where it stands upright and the shelf slides out sideways, or anywhere else. Each screen remembers its spot, and **Reset** next to **Bar position** in Settings puts every bar back."),
+                .paragraph("The shelf follows your pointer to whichever screen you're using. To keep it on one screen only, turn off **Show on all displays** in Settings: Polka then stays at the notch on your MacBook's screen, or on the main display when the lid is closed."),
                 .heading("Settings"),
                 .paragraph("Click the tray icon in the menu bar and choose **Settings**, or click the gear at the top right of the shelf. The **General** tab is where you change how the shelf looks, how quickly it opens, where new files are saved and where screenshots go. The **Nearby Sharing** tab is for sending to other Macs."),
                 .heading("Keep your display awake"),
@@ -108,7 +109,7 @@ extension HelpTopic {
             id: "add",
             title: "Adding Items",
             symbol: "plus.circle",
-            summary: "Drag things to the notch, or add them from the + button.",
+            summary: "Drag things to the notch, add them from the + button, or right-click them in Finder.",
             blocks: [
                 .heading("Drag it in"),
                 .paragraph("Drag a file, folder, link, picture or some text up to the notch and let go. A pair of eyes shows you the shelf is ready to catch it."),
@@ -122,6 +123,10 @@ extension HelpTopic {
                 ]),
                 .heading("Paste"),
                 .paragraph("Point at the open shelf and press **Command-V (⌘V)** to paste. Right-clicking an empty spot on the shelf also gives you **New Folder** and **Paste**."),
+                .heading("From Finder and other apps"),
+                .paragraph("Select files or folders in Finder, right-click them and choose **Add to Polka**. With many services turned on, it may be under **Services** instead."),
+                .paragraph("In other apps, select some text, a link or a picture and choose the app's name in the menu bar, then **Services** › **Add to Polka**. The shelf opens for a moment to show what was added."),
+                .paragraph("To give it a keyboard shortcut, go to System Settings › Keyboard › Keyboard Shortcuts › Services."),
                 .paragraph("If something is already on the shelf, Polka tells you instead of adding it twice."),
             ]),
         HelpTopic(
@@ -236,7 +241,10 @@ extension HelpTopic {
                 .paragraph("Right-click a folder and choose **Compress** to make a .zip of it. A folder from your Mac gets its zip next to it, and a folder on the shelf gets it in your save folder. The zip is added to the shelf next to the folder."),
                 .heading("Screenshots"),
                 .paragraph("In Settings, turn on **Save Screenshots to Polka**. New screenshots and screen recordings then go straight onto the shelf, a few seconds after you take them, and their files are saved in your save folder instead of the Desktop."),
-                .paragraph("Your Mac may ask once if Polka can save to a folder like Documents or Desktop. Click **Allow**."),
+                .heading("Downloads"),
+                .paragraph("In Settings, turn on **Add Downloads to Polka**. Each new file in your Downloads folder, from any browser, AirDrop or Mail, then goes onto the shelf as soon as it has finished downloading. Downloads your browser saves somewhere else, like the Desktop, go onto the shelf too. The files stay where they were saved, and removing their items leaves them there."),
+                .paragraph("Files you had before turning it on aren't added, but downloads that arrive while Polka is closed are added when it opens."),
+                .paragraph("Your Mac may ask once if Polka can save to a folder like Documents or Desktop, or read your Downloads folder. Click **Allow**."),
             ]),
         HelpTopic(
             id: "nearby",

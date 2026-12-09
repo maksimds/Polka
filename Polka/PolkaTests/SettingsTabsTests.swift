@@ -14,7 +14,7 @@ struct SettingsTabsTests {
         let controller = SettingsWindowController(loginItem: LoginItem(), screenshots: nil,
                                                   nearby: NearbyService(settings: ShelfSettings(defaults: defaults)),
                                                   focus: FocusReturner())
-        controller.show(on: screen, below: nil)
+        controller.show(on: screen, avoiding: nil)
         let window = try #require(controller.window)
         defer { window.orderOut(nil) }
 

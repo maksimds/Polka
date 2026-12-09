@@ -369,6 +369,43 @@ struct PasteTests {
         #expect(store.items[1].storageMode == .reference)
     }
 
+    // "Add to Polka" from Finder or the Services menu (FR-34).
+
+    @Test func addToPolkaPutsFilesLinksAndTextOnTheShelfItself() async {
+        let (model, store) = makeModel()
+        let work = store.createFolder().id
+        model.openFolder(work)
+
+        await model.addFromService(.files([URL(fileURLWithPath: "/tmp/a.pdf")]), image: nil)
+        await model.addFromService(.links([URL(string: "https://example.com/")!]), image: nil)
+        await model.addFromService(.text("A note"), image: nil)
+
+        // Not into the folder the panel was showing: it came from outside the panel.
+        #expect(Set(store.items(in: nil).map(\.kind)) == [.text, .link, .shelfFolder, .file])
+        #expect(store.items(in: work).isEmpty)
+        #expect(store.items.first { $0.kind == .file }?.storageMode == .reference)
+    }
+
+    @Test func addToPolkaOnAClosedPanelOpensOnTheShelfScrolledToIt() async {
+        let (model, store) = makeModel()
+        model.state = .collapsed
+
+        await model.addFromService(.text("A note"), image: nil)
+
+        #expect(model.itemToReveal == store.items[0].id)
+        #expect(model.openFolderID == nil)
+    }
+
+    @Test func addToPolkaSaysWhatsAlreadyOnTheShelf() async {
+        let (model, store) = makeModel()
+        await model.addFromService(.text("A note"), image: nil)
+
+        await model.addFromService(.text("A note"), image: nil)
+
+        #expect(store.items.count == 1)
+        #expect(model.notice == "A note is already on the shelf")
+    }
+
     @Test func droppedTextIsStored() {
         let store = ShelfStore()
         let model = NotchViewModel(store: store)

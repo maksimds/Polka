@@ -33,7 +33,7 @@ final class NearbyBoxController {
     private var panel: NotchPanel?
     /// The open shelf on screen, and the line the box hangs from (the menu bar's
     /// bottom), from the last `place`.
-    private var anchor: (shelf: CGRect, top: CGFloat)?
+    private var anchor: (shelf: CGRect, top: CGFloat, onRight: Bool)?
     private var hideTask: Task<Void, Never>?
     private var awaitTask: Task<Void, Never>?
     private var removals: [UUID: Task<Void, Never>] = [:]
@@ -62,8 +62,10 @@ final class NearbyBoxController {
 
     /// Where the box goes: left of `shelf`, hanging from `top`, both in screen points.
     /// Shows or hides it as the model wants.
-    func place(beside shelf: CGRect, top: CGFloat) {
-        anchor = (shelf, top)
+    /// Beside the open shelf, its top at `top`: left of it, or right of it where the
+    /// shelf is against the screen's left side or too near it (FR-32).
+    func place(beside shelf: CGRect, top: CGFloat, onRight: Bool = false) {
+        anchor = (shelf, top, onRight)
         refresh()
     }
 
@@ -148,7 +150,10 @@ final class NearbyBoxController {
         self.panel = panel
         let size = NearbyBoxView.size(rows: model.rows.count)
         let margin = NearbyBoxView.shadowMargin
-        let frame = CGRect(x: anchor.shelf.minX - Self.gap - size.width - margin,
+        let x = anchor.onRight
+            ? anchor.shelf.maxX + Self.gap - margin
+            : anchor.shelf.minX - Self.gap - size.width - margin
+        let frame = CGRect(x: x,
                            y: anchor.top - size.height - margin,
                            width: size.width + margin * 2,
                            height: size.height + margin * 2)

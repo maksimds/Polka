@@ -83,10 +83,23 @@ struct NotchView: View {
     private var shapeSize: CGSize {
         var size = model.currentSize
         if model.state == .collapsed, model.isAboutToOpen, !reduceMotion {
-            size.width += Self.hoverGrowth.width
-            size.height += Self.hoverGrowth.height
+            // Along the edge and away from it, whichever way the pill stands.
+            let growth = model.shapeLayout.edge.isVertical
+                ? CGSize(width: Self.hoverGrowth.height, height: Self.hoverGrowth.width)
+                : Self.hoverGrowth
+            size.width += growth.width
+            size.height += growth.height
         }
         return size
+    }
+
+    /// Where the shape sits in the panel's window (FR-32).
+    private var shapeOrigin: CGPoint {
+        model.shapeLayout.origin(of: shapeSize, isClosed: model.state.isAtNotchSize)
+    }
+
+    private var shape: NotchShape {
+        NotchShape(topRadius: topRadius, bottomRadius: bottomRadius, edge: model.shapeLayout.edge)
     }
 
     /// The outward curves where the shape meets the top of the screen. A real notch
@@ -96,10 +109,15 @@ struct NotchView: View {
         return model.hasNotch ? 0 : 6
     }
 
-    /// Without a notch, the closed shape is a pill: its bottom is fully round.
+    /// Without a notch, the closed shape is a pill: its far side is fully round.
     private var bottomRadius: CGFloat {
         guard model.state.isAtNotchSize else { return 24 }
-        return model.hasNotch ? 10 : shapeSize.height / 2
+        return model.hasNotch ? 10 : min(shapeSize.width, shapeSize.height) / 2
+    }
+
+    /// Command held over the pill, or the pill being moved (FR-32): it lifts a little.
+    private var isGrabbed: Bool {
+        model.isPillGrabbed && model.state == .collapsed
     }
 
     /// How see-through the open panel is, from 0 to 1. Reduce Transparency keeps it solid.
@@ -120,38 +138,48 @@ struct NotchView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            content
-                .frame(width: shapeSize.width, height: shapeSize.height, alignment: .top)
-                // Removed tiles turn to dust over everything in the panel, and only
-                // inside its outline.
-                .overlay(alignment: .top) {
-                    DustOverlay(field: model.dust,
-                                outline: NotchShape(topRadius: topRadius, bottomRadius: bottomRadius)
-                                    .path(in: CGRect(origin: .zero, size: model.expandedSize)))
-                        .frame(width: model.expandedSize.width, height: model.expandedSize.height)
-                }
-                .clipped()
-                // Solid black, or glass while open: see-through (Settings' Transparency),
-                // colored (Settings' Color), or both.
-                .background(
-                    PanelBackground(shape: NotchShape(topRadius: topRadius, bottomRadius: bottomRadius),
-                                    transparency: transparency,
-                                    color: ShelfSettings.panelColor(stored: storedColor),
-                                    isClosed: model.state.isAtNotchSize,
-                                    isOpen: isOpen)
-                )
+        content
+            .frame(width: shapeSize.width, height: shapeSize.height, alignment: .top)
+            // Removed tiles turn to dust over everything in the panel, and only
+            // inside its outline.
+            .overlay(alignment: .top) {
+                DustOverlay(field: model.dust,
+                            outline: shape.path(in: CGRect(origin: .zero, size: model.expandedSize)))
+                    .frame(width: model.expandedSize.width, height: model.expandedSize.height)
+            }
+            .clipped()
+            // Solid black, or glass while open: see-through (Settings' Transparency),
+            // colored (Settings' Color), or both.
+            .background(
+                PanelBackground(shape: shape,
+                                transparency: transparency,
+                                color: ShelfSettings.panelColor(stored: storedColor),
+                                isClosed: model.state.isAtNotchSize,
+                                isOpen: isOpen)
+            )
+            // A grabbed pill lightens and swells a little, the way a Dock icon does
+            // when it's picked up.
+            .overlay {
+                shape.fill(Color.white.opacity(isGrabbed ? 0.16 : 0))
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(isGrabbed && !reduceMotion ? 1.06 : 1, anchor: model.shapeLayout.growthAnchor)
+            .animation(.easeOut(duration: 0.15), value: isGrabbed)
+            // Placed by padding, not an offset, so what the tiles measure of where they
+            // are in the window (drops, tile moves) includes it.
+            .padding(.leading, max(0, shapeOrigin.x))
+            .padding(.top, max(0, shapeOrigin.y))
             // Drops are received by DropTargetView (AppKit), which wraps this view.
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // When the state and the swell change together (the panel opening), the state's
         // animation wins, since the modifier nearer the view applies last.
         .animation(shapeAnimation, value: model.state)
         // The same spring as the opening, so the swell flows into it without a seam.
         .animation(reduceMotion ? nil : Self.openSpring, value: model.isAboutToOpen)
         // The update sign arriving grows the closed shape down with the opening's spring.
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : Self.openSpring, value: model.isUpdateSignShown)
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : Self.openSpring, value: model.showsUpdateSign)
+        // The pill snapping onto an edge, or off one, while it's being moved (FR-32).
+        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1), value: model.shapeLayout.edge)
         .animation(.easeOut(duration: 0.15), value: model.notice)
         .animation(.easeOut(duration: 0.15), value: model.undoOffer)
         .animation(.easeOut(duration: 0.15), value: model.nearbyReceiving.first?.id)
@@ -169,14 +197,14 @@ struct NotchView: View {
             openPages
                 .frame(width: model.expandedSize.width, height: model.expandedSize.height)
                 // Grows out of the notch together with the shape...
-                .scaleEffect(isOpen || reduceMotion ? 1 : 0.92, anchor: .top)
+                .scaleEffect(isOpen || reduceMotion ? 1 : 0.92, anchor: model.shapeLayout.growthAnchor)
                 // ...fading in just behind it, and out quickly before it shrinks.
                 .animation(isOpen ? .easeOut(duration: 0.24).delay(0.04) : .easeIn(duration: 0.1)) {
                     $0.opacity(isOpen ? 1 : 0)
                 }
                 // Hidden tiles can't be clicked or hovered.
                 .allowsHitTesting(isOpen)
-            if model.state == .collapsed, model.isUpdateSignShown {
+            if model.state == .collapsed, model.showsUpdateSign {
                 UpdateSign()
                     .frame(width: model.notchSize.width, height: NotchViewModel.updateSignHeight)
                     .padding(.top, model.notchSize.height)
@@ -238,6 +266,8 @@ struct NotchView: View {
             }
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeOut(duration: 0.2), value: isCleanShown)
+        // Tooltips stay inside the panel, sliding inward near its sides.
+        .tooltipRoom(width: model.expandedSize.width)
     }
 
     /// Clean's header, on the shelf header's grid so its ends sit where the shelf's
@@ -263,6 +293,7 @@ struct NotchView: View {
                 .overlay {
                     HeaderHoverArea(isActive: isOpen && isCleanShown) { isCleanBackHovered = $0 }
                 }
+                .panelTooltip("Back to the shelf", isHovered: isCleanBackHovered && isOpen, gap: PanelTooltip.headerGap)
                 pathSlash
                 GlassTitle(text: "Clean")
                     .allowsHitTesting(false)
@@ -286,6 +317,7 @@ struct NotchView: View {
                 HeaderHoverArea(isActive: isOpen && isCleanShown) { isCleanReturnHovered = $0 }
                     .padding(-Glass.headerClickMargin)
             }
+            .panelTooltip("Back to the shelf", isHovered: isCleanReturnHovered && isOpen, gap: PanelTooltip.headerGap)
             .fixedSize()
             .frame(width: ShelfItemTile.imageSide, alignment: .trailing)
         }
@@ -546,6 +578,7 @@ struct NotchView: View {
         .overlay {
             HeaderHoverArea(isActive: isOpen) { isUpHovered = $0 }
         }
+        .panelTooltip("Up one level", isHovered: isUpHovered && isShelfShown, gap: PanelTooltip.headerGap)
     }
 
     /// The shelf folder dragged tiles would go into, if any.
@@ -589,6 +622,7 @@ struct NotchView: View {
         .overlay {
             HeaderHoverArea(isActive: isOpen) { isBackHovered = $0 }
         }
+        .panelTooltip("Back to the shelf", isHovered: isBackHovered && isShelfShown, gap: PanelTooltip.headerGap)
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { [geometry = model.gridGeometry] frame in
@@ -625,6 +659,7 @@ struct NotchView: View {
             HeaderHoverArea(isActive: isShelfShown) { isGearHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
+        .panelTooltip("Open Settings", isHovered: isGearHovered && isShelfShown, gap: PanelTooltip.headerGap)
     }
 
     /// The buttons left of the notch: the broom (FR-29), then the coffee cup (FR-28).
@@ -682,6 +717,10 @@ struct NotchView: View {
             .overlay {
                 HeaderHoverArea(isActive: isShelfShown && isShown) { isUpdateHovered = $0 }
             }
+            // As tall as the header's symbols, so its tooltip hangs at the same height.
+            .frame(height: model.notchSize.height)
+            .panelTooltip(updates.offered.map { "Download Polka \($0.version)" },
+                          isHovered: isUpdateHovered && isShelfShown && isShown, gap: PanelTooltip.headerGap)
             Button {
                 updates.skip()
             } label: {
@@ -695,6 +734,7 @@ struct NotchView: View {
                 HeaderHoverArea(isActive: isShelfShown && isShown) { isUpdateDismissHovered = $0 }
                     .padding(-Glass.headerClickMargin)
             }
+            .panelTooltip("Skip this update", isHovered: isUpdateDismissHovered && isShelfShown && isShown, gap: PanelTooltip.headerGap)
         }
     }
 
@@ -722,6 +762,8 @@ struct NotchView: View {
             HeaderHoverArea(isActive: isShelfShown && isShown) { isBroomHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
+        .panelTooltip("Clean up your Mac",
+                      isHovered: isBroomHovered && isShelfShown && isShown, gap: PanelTooltip.headerGap)
     }
 
     /// The coffee cup (FR-28): starts `caffeinate -d`, turning brown with a puff of
@@ -744,6 +786,8 @@ struct NotchView: View {
             HeaderHoverArea(isActive: isShelfShown && isShown) { isCupHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
+        .panelTooltip(caffeinator.isOn ? "Let your display sleep" : "Keep your display awake",
+                      isHovered: isCupHovered && isShelfShown && isShown, gap: PanelTooltip.headerGap)
     }
 
     // MARK: - Drop zone

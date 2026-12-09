@@ -20,7 +20,7 @@ struct CleanSearchField: View {
     let isOpen: Bool
     @Binding var text: String
     let prompt: String
-    /// The magnifier's tooltip.
+    /// The magnifier's tooltip, while the search is closed.
     let help: String
     let typing: CleanTyping
     var isEnabled = true
@@ -87,7 +87,7 @@ struct CleanSearchField: View {
             HeaderHoverArea(isActive: true) { isHovered = $0 }
                 .padding(-Glass.headerClickMargin)
         }
-        .help(isOpen ? "" : help)
+        .panelTooltip(isOpen ? nil : help, isHovered: isHovered)
         .accessibilityLabel("Search")
     }
 

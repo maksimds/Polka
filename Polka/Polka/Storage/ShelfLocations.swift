@@ -32,6 +32,12 @@ struct ShelfLocations {
         folder.appendingPathComponent("Polka Screenshots", isDirectory: true)
     }
 
+    /// The names in the Downloads folder that "Add Downloads to Polka" has already
+    /// seen, so it can tell what arrived while Polka wasn't running (FR-33).
+    var downloadsSeenFile: URL {
+        folder.appendingPathComponent("downloads-seen.json")
+    }
+
     static func standard(fileManager: FileManager = .default) throws -> ShelfLocations {
         let support = try fileManager.url(for: .applicationSupportDirectory,
                                           in: .userDomainMask,

@@ -1,16 +1,28 @@
 import AppKit
 
 /// Where the notch is on a screen, in global screen coordinates (origin bottom-left).
-/// Screens without a notch get a pill-sized area at the top center instead.
+/// Screens without a notch get a pill instead (FR-14), wherever it has been dragged
+/// (FR-32): in the menu bar, upright against a side, or floating.
 struct NotchGeometry {
     let screen: NSScreen
+    /// The notch, or the pill: upright against a side of the screen.
     let notchRect: CGRect
     let hasNotch: Bool
+    /// Where the pill is. Always `.standard` on a screen with a notch.
+    let placement: PillPlacement
+    /// The pill's arithmetic; nil with a notch, which never moves.
+    let pillLayout: PillLayout?
 
+    /// The pill where it was last put on this screen.
     init(screen: NSScreen) {
+        self.init(screen: screen,
+                  placement: ShelfSettings().pillPlacement(forDisplay: Self.displayKey(for: screen)))
+    }
+
+    init(screen: NSScreen, placement: PillPlacement) {
         self.screen = screen
         let frame = screen.frame
-        let topInset = screen.safeAreaInsets.top
+        let topInset = Self.pretendsNoNotch ? 0 : screen.safeAreaInsets.top
 
         if topInset > 0,
            let left = screen.auxiliaryTopLeftArea,
@@ -21,17 +33,50 @@ struct NotchGeometry {
                                width: width,
                                height: topInset)
             hasNotch = true
+            self.placement = .standard
+            pillLayout = nil
         } else {
-            // A pill (FR-14) as tall as the menu bar and about as wide, relative to its
-            // height, as the MacBook's notch, so it reads as the same thing.
+            // A pill as tall as the menu bar and about as wide, relative to its height,
+            // as the MacBook's notch, so it reads as the same thing.
             let menuBarHeight = max(frame.maxY - screen.visibleFrame.maxY, 24)
-            let width: CGFloat = 160
-            notchRect = CGRect(x: frame.midX - width / 2,
-                               y: frame.maxY - menuBarHeight,
-                               width: width,
-                               height: menuBarHeight)
+            let layout = PillLayout(frame: frame, visible: screen.visibleFrame, thickness: menuBarHeight)
+            notchRect = layout.pillRect(for: placement)
             hasNotch = false
+            self.placement = placement
+            pillLayout = layout
         }
+    }
+
+    /// Where the pill is, and so which way the shelf opens: from the top for a notch.
+    var edge: PillPlacement.Edge { placement.edge }
+
+    /// A floating pill with no room under it for something of `size` opens it upward.
+    func opensUpward(_ size: CGSize) -> Bool {
+        pillLayout?.openRect(size: size, for: placement).opensUpward ?? false
+    }
+
+    /// A Debug build can treat the notch as missing, to try the pill (FR-32) on a
+    /// MacBook with one: `defaults write com.maksimds.Polka debugPretendNoNotch -bool YES`.
+    static var pretendsNoNotch: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "debugPretendNoNotch")
+        #else
+        false
+        #endif
+    }
+
+    /// The display's own identifier, which outlives unplugging and restarting, to keep
+    /// its pill's place by. Its number if it has none.
+    static func displayKey(for screen: NSScreen) -> String {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+            return screen.localizedName
+        }
+        let id = CGDirectDisplayID(number.uint32Value)
+        if let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue(),
+           let string = CFUUIDCreateString(nil, uuid) {
+            return string as String
+        }
+        return String(id)
     }
 
     /// The built-in notch display if there is one, otherwise the main display.
@@ -40,7 +85,8 @@ struct NotchGeometry {
     }
 
     /// Where Settings opens, with the shelf beside it: the built-in notch display, or
-    /// the main display (the one with the menu bar) when the lid is closed.
+    /// the main display (the one with the menu bar) when the lid is closed. It's also
+    /// the only screen the panel is on while "Show on all displays" is off.
     static func settingsScreen() -> NSScreen? {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens.first
     }
@@ -67,12 +113,14 @@ struct NotchGeometry {
         var notch = notchRect
         notch.origin.y -= extraBelow
         notch.size.height += extraBelow
-        return Self.hoverRect(around: notch, area: area)
+        return Self.hoverRect(around: notch, area: area, edge: edge)
     }
 
-    /// Every size keeps 4 points above the notch. The pointer at the very top of a
-    /// screen sits on the rect's top edge, which `CGRect.contains` leaves out.
-    static func hoverRect(around notch: CGRect, area: HoverArea) -> CGRect {
+    /// Every size keeps 4 points past the screen's edge the notch or pill is on. The
+    /// pointer at the very top of a screen sits on the rect's top edge, which
+    /// `CGRect.contains` leaves out. Against a side, "below" reaches into the screen
+    /// and "side" along the edge; a floating pill gets "below" all around.
+    static func hoverRect(around notch: CGRect, area: HoverArea, edge: PillPlacement.Edge = .top) -> CGRect {
         let side: CGFloat
         let below: CGFloat
         switch area {
@@ -80,18 +128,37 @@ struct NotchGeometry {
         case .medium: (side, below) = (12, 4)
         case .large: (side, below) = (32, 12)
         }
-        let above: CGFloat = 4
-        return CGRect(x: notch.minX - side,
-                      y: notch.minY - below,
-                      width: notch.width + 2 * side,
-                      height: notch.height + below + above)
+        let beyondEdge: CGFloat = 4
+        switch edge {
+        case .top:
+            return CGRect(x: notch.minX - side,
+                          y: notch.minY - below,
+                          width: notch.width + 2 * side,
+                          height: notch.height + below + beyondEdge)
+        case .left:
+            return CGRect(x: notch.minX - beyondEdge,
+                          y: notch.minY - side,
+                          width: notch.width + below + beyondEdge,
+                          height: notch.height + 2 * side)
+        case .right:
+            return CGRect(x: notch.minX - below,
+                          y: notch.minY - side,
+                          width: notch.width + below + beyondEdge,
+                          height: notch.height + 2 * side)
+        case .floating:
+            return notch.insetBy(dx: -side, dy: -below)
+        }
     }
 
-    /// Area the expanded panel covers, hanging down from the top of the screen.
+    /// Area the expanded panel (or anything the notch opens into) covers: hanging down
+    /// from the top of the screen, or wherever the pill opens it.
     func expandedRect(size: CGSize) -> CGRect {
-        CGRect(x: notchRect.midX - size.width / 2,
-               y: screen.frame.maxY - size.height,
-               width: size.width,
-               height: size.height)
+        if let pillLayout {
+            return pillLayout.openRect(size: size, for: placement).rect
+        }
+        return CGRect(x: notchRect.midX - size.width / 2,
+                      y: screen.frame.maxY - size.height,
+                      width: size.width,
+                      height: size.height)
     }
 }

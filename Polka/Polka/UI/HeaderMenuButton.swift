@@ -15,6 +15,8 @@ import SwiftUI
 struct HeaderMenuButton<Symbol: View>: View {
     /// What VoiceOver calls the button.
     let label: String
+    /// What the button does, in a few words: its tooltip, and VoiceOver's hint.
+    var tooltip: String?
     /// The shelf is open. Hover only counts then, since the header stays in place,
     /// unseen, while the panel is closed.
     let isActive: Bool
@@ -39,17 +41,21 @@ struct HeaderMenuButton<Symbol: View>: View {
                     .padding(-Self.clickMargin)
             }
             .overlay {
-                HeaderMenuArea(label: label, makeMenu: makeMenu) { isOpen in
+                HeaderMenuArea(label: label, hint: tooltip, makeMenu: makeMenu) { isOpen in
                     if isOpen { onPress() }
                     isMenuOpen = isOpen
                 }
                 .padding(-Self.clickMargin)
             }
+            // The AppKit layer is what VoiceOver sees, so it gives the hint.
+            .panelTooltip(tooltip, isHovered: isActive && isHovered,
+                          gap: PanelTooltip.headerGap, isAccessibilityHint: false)
     }
 }
 
 private struct HeaderMenuArea: NSViewRepresentable {
     let label: String
+    let hint: String?
     let makeMenu: @MainActor () -> NSMenu
     let onMenuChange: @MainActor (Bool) -> Void
 
@@ -59,6 +65,7 @@ private struct HeaderMenuArea: NSViewRepresentable {
 
     func updateNSView(_ view: HeaderMenuView, context: Context) {
         view.label = label
+        view.hint = hint
         view.makeMenu = makeMenu
         view.onMenuChange = onMenuChange
     }
@@ -67,6 +74,7 @@ private struct HeaderMenuArea: NSViewRepresentable {
 /// Takes the press on a header symbol and shows its menu.
 final class HeaderMenuView: NSView {
     var label = ""
+    var hint: String?
     var makeMenu: (@MainActor () -> NSMenu)?
     /// True as the menu is about to open, false once it has closed.
     var onMenuChange: (@MainActor (Bool) -> Void)?
@@ -144,6 +152,11 @@ final class HeaderMenuView: NSView {
 
     override func accessibilityLabel() -> String? {
         label
+    }
+
+    /// VoiceOver reads this as the button's hint.
+    override func accessibilityHelp() -> String? {
+        hint
     }
 
     override func accessibilityPerformPress() -> Bool {

@@ -9,6 +9,60 @@ struct ShelfSettings {
         self.defaults = defaults
     }
 
+    // MARK: - Displays
+
+    static let showOnAllDisplaysKey = "showOnAllDisplays"
+    static let defaultShowOnAllDisplays = true
+
+    /// Whether the panel follows the pointer onto every display. Off, it stays on
+    /// Polka's own screen (`NotchGeometry.settingsScreen`) and other displays get no
+    /// notch, hover or drop zone. On until turned off.
+    var showsOnAllDisplays: Bool {
+        get { defaults.object(forKey: Self.showOnAllDisplaysKey) as? Bool ?? Self.defaultShowOnAllDisplays }
+        nonmutating set { defaults.set(newValue, forKey: Self.showOnAllDisplaysKey) }
+    }
+
+    static let pillPlacementsKey = "pillPlacements"
+
+    /// Where the pill sits on each screen without a notch (FR-32), by the display's
+    /// identifier (`NotchGeometry.displayKey`). Nothing kept, or something unreadable,
+    /// is the standard place, in the middle of the menu bar.
+    func pillPlacement(forDisplay key: String) -> PillPlacement {
+        pillPlacements[key] ?? .standard
+    }
+
+    func setPillPlacement(_ placement: PillPlacement, forDisplay key: String) {
+        var all = pillPlacements
+        all[key] = placement == .standard ? nil : placement
+        storePillPlacements(all)
+    }
+
+    /// Some screen's pill has been moved from the standard place.
+    var hasMovedPill: Bool { !pillPlacements.isEmpty }
+
+    /// Settings' Reset: every pill back in the middle of its menu bar. The panel hears
+    /// of it through `pillPlacementsResetNotification`.
+    func resetPillPlacements() {
+        defaults.removeObject(forKey: Self.pillPlacementsKey)
+        NotificationCenter.default.post(name: Self.pillPlacementsResetNotification, object: nil)
+    }
+
+    static let pillPlacementsResetNotification = Notification.Name("PolkaPillPlacementsReset")
+
+    private var pillPlacements: [String: PillPlacement] {
+        guard let data = defaults.data(forKey: Self.pillPlacementsKey),
+              let all = try? JSONDecoder().decode([String: PillPlacement].self, from: data) else { return [:] }
+        return all
+    }
+
+    private func storePillPlacements(_ all: [String: PillPlacement]) {
+        if all.isEmpty {
+            defaults.removeObject(forKey: Self.pillPlacementsKey)
+        } else if let data = try? JSONEncoder().encode(all) {
+            defaults.set(data, forKey: Self.pillPlacementsKey)
+        }
+    }
+
     // MARK: - Hover
 
     static let hoverDelayKey = "hoverDelayMilliseconds"
@@ -38,6 +92,16 @@ struct ShelfSettings {
     var hoverArea: HoverArea {
         get { defaults.string(forKey: Self.hoverAreaKey).flatMap(HoverArea.init(rawValue:)) ?? Self.defaultHoverArea }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.hoverAreaKey) }
+    }
+
+    static let showTooltipsKey = "showTooltips"
+    static let defaultShowTooltips = true
+
+    /// Whether the panel's buttons show their tooltips (hints) when the pointer rests
+    /// on them. On until turned off.
+    var showsTooltips: Bool {
+        get { defaults.object(forKey: Self.showTooltipsKey) as? Bool ?? Self.defaultShowTooltips }
+        nonmutating set { defaults.set(newValue, forKey: Self.showTooltipsKey) }
     }
 
     // MARK: - Appearance

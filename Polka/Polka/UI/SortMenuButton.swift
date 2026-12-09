@@ -20,6 +20,7 @@ struct SortMenuButton: View {
 
     var body: some View {
         HeaderMenuButton(label: "Sort By",
+                         tooltip: "Sort the tiles",
                          isActive: isActive,
                          makeMenu: makeMenu,
                          onPress: { presses += 1 }) { _, isGlowing in

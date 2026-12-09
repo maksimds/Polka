@@ -5,11 +5,17 @@ struct SettingsView: View {
     @ObservedObject var loginItem: LoginItem
     /// Nil when Polka has no folder of its own to save screenshots in.
     let screenshots: ScreenshotCatcher?
+    /// Nil when there's no Downloads folder to watch.
+    let downloads: DownloadCatcher?
 
     /// The raw stored value, watched by SwiftUI, so a change made with
     /// `defaults write` while the window is open shows up too.
     @AppStorage(ShelfSettings.hoverDelayKey) private var storedHoverDelay = ShelfSettings.defaultHoverDelay
     @AppStorage(ShelfSettings.hoverAreaKey) private var hoverArea = ShelfSettings.defaultHoverArea
+    @AppStorage(ShelfSettings.showTooltipsKey) private var showsTooltips = ShelfSettings.defaultShowTooltips
+    @AppStorage(ShelfSettings.showOnAllDisplaysKey) private var showsOnAllDisplays = ShelfSettings.defaultShowOnAllDisplays
+    /// Where the bar was moved on screens without a notch (FR-32); empty while it hasn't been.
+    @AppStorage(ShelfSettings.pillPlacementsKey) private var storedPillPlacements = Data()
     @AppStorage(ShelfSettings.panelTransparencyKey) private var storedTransparency = ShelfSettings.defaultPanelTransparency
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -44,11 +50,20 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("General") {
+            Section {
                 Toggle("Open at Login", isOn: Binding(
                     get: { loginItem.isEnabled },
                     set: { loginItem.setEnabled($0) }
                 ))
+                Toggle("Show on all displays", isOn: $showsOnAllDisplays)
+                LabeledContent("Bar position") {
+                    Button("Reset") { ShelfSettings().resetPillPlacements() }
+                        .disabled(storedPillPlacements.isEmpty)
+                }
+            } header: {
+                Text("General")
+            } footer: {
+                SettingsFootnote(text: "When off, Polka stays at the notch on your MacBook's screen, or on the main display when the lid is closed. On a screen without a notch, hold Command and drag Polka's bar to move it. Reset puts it back in the middle of the menu bar.")
             }
 
             Section {
@@ -95,16 +110,21 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                Toggle("Show tooltips (hints)", isOn: $showsTooltips)
             } header: {
                 Text("Hover")
             } footer: {
                 SettingsFootnote(text: "A larger area or a shorter wait means more accidental opens.")
             }
 
-            SaveFolderSection(isLast: screenshots == nil)
+            SaveFolderSection(isLast: screenshots == nil && downloads == nil)
 
             if let screenshots {
-                ScreenshotsSection(catcher: screenshots)
+                ScreenshotsSection(catcher: screenshots, isLast: downloads == nil)
+            }
+
+            if let downloads {
+                DownloadsSection(catcher: downloads)
             }
         }
         .formStyle(.grouped)
@@ -122,6 +142,8 @@ struct SettingsView: View {
 /// state, which macOS's Screenshot toolbar can also change.
 private struct ScreenshotsSection: View {
     @ObservedObject var catcher: ScreenshotCatcher
+    /// Pads the footnote when this is the form's last section.
+    let isLast: Bool
 
     var body: some View {
         Section {
@@ -137,6 +159,29 @@ private struct ScreenshotsSection: View {
                 Screenshots and screen recordings go on the shelf, saved in the folder \
                 above, instead of \(catcher.usualLocationName).
                 """)
+                .padding(.bottom, isLast ? 10 : 0)
+        }
+    }
+}
+
+/// "Add Downloads to Polka" (FR-33). Its own view, so it can watch whether macOS lets
+/// Polka read the Downloads folder.
+private struct DownloadsSection: View {
+    @ObservedObject var catcher: DownloadCatcher
+
+    var body: some View {
+        Section {
+            Toggle("Add Downloads to Polka", isOn: Binding(
+                get: { catcher.isEnabled },
+                set: { catcher.setEnabled($0) }
+            ))
+        } header: {
+            Text("Downloads")
+        } footer: {
+            // About as long either way, so the window keeps its height.
+            SettingsFootnote(text: catcher.cannotRead
+                ? "Polka isn't allowed into your Downloads folder. Allow it in System Settings, Privacy & Security, Files and Folders."
+                : "New files in Downloads go on the shelf, and so do downloads saved anywhere else in your home folder. The files stay where they are.")
                 .padding(.bottom, 10)
         }
     }

@@ -104,9 +104,16 @@ final class NotchViewModel: ObservableObject {
     @Published private(set) var renameKind: RenameKind = .label
     /// Where a Shift-click range starts: the last item clicked without Shift.
     private var selectionAnchor: ShelfItem.ID?
+    /// The notch, or the pill lying flat, even while it stands against a side: the
+    /// header strip is laid out from it.
     @Published var notchSize = CGSize(width: 200, height: 32)
     /// False on a screen without a notch, where the closed panel is a pill instead.
     @Published var hasNotch = true
+    /// Where the shape sits in the panel's window: the edge the pill has been moved to,
+    /// if it has (FR-32). Set by the controller.
+    @Published var shapeLayout = PanelShapeLayout()
+    /// Command is held over a pill that can be moved, or it's being moved (FR-32).
+    @Published var isPillGrabbed = false
     /// True for the last moment of the hover delay, while the closed notch swells just
     /// before the panel opens.
     @Published var isAboutToOpen = false
@@ -264,12 +271,22 @@ final class NotchViewModel: ObservableObject {
         CGSize(width: expandedSize.width, height: notchSize.height + LinkEntryView.contentHeight)
     }
 
+    /// The closed shape: the notch, or the pill, upright against a side.
+    var closedSize: CGSize {
+        shapeLayout.edge.isVertical ? CGSize(width: notchSize.height, height: notchSize.width) : notchSize
+    }
+
+    /// The update sign shows under the closed shape, where it has room (FR-30, FR-32).
+    var showsUpdateSign: Bool {
+        isUpdateSignShown && shapeLayout.hasRoomForUpdateSign
+    }
+
     var currentSize: CGSize {
         switch state {
         case .collapsed:
-            guard isUpdateSignShown else { return notchSize }
+            guard showsUpdateSign else { return closedSize }
             return CGSize(width: notchSize.width, height: notchSize.height + Self.updateSignHeight)
-        case .draggingOut: return notchSize
+        case .draggingOut: return closedSize
         case .expanded, .dropReady, .offer: return expandedSize
         case .addingLink: return linkEntrySize
         }
@@ -535,19 +552,48 @@ final class NotchViewModel: ObservableObject {
             pasteIntoDiskFolder(contents)
             return
         }
+        addPasted(contents, in: openFolderID)
+    }
+
+    /// Files, links or text from Paste or "Add to Polka", stored in `folderID` (nil for
+    /// the shelf itself) and scrolled to. A picture is `pasteImage`'s or `addFromService`'s.
+    private func addPasted(_ contents: Pasteable, in folderID: ShelfItem.ID?) {
         switch contents {
         case .files(let urls):
-            reveal(add(urls.map { ShelfItem.Draft(fileURL: $0) }))
+            reveal(add(urls.map { ShelfItem.Draft(fileURL: $0) }, in: folderID))
         case .links(let urls):
-            reveal(add(urls.map(ShelfItem.Draft.init(linkURL:))))
+            reveal(add(urls.map(ShelfItem.Draft.init(linkURL:)), in: folderID))
         case .text(let text):
             guard !Self.isTooLong(text) else {
                 notice = Self.textTooLongMessage
                 return
             }
-            reveal(add([ShelfItem.Draft(text: text)]))
+            reveal(add([ShelfItem.Draft(text: text)], in: folderID))
         case .image:
             break
+        }
+    }
+
+    /// "Add to Polka" from Finder's right-click menu or another app's Services menu
+    /// (FR-34): onto the shelf itself, whatever the panel was showing, as screenshots
+    /// and Nearby arrivals go, since it comes from outside the panel. Files are
+    /// references, as when dropped. Returns once it's there, a picture once it's saved.
+    func addFromService(_ contents: Pasteable, image: PastedImage?) async {
+        // Something saved into a folder while the panel was closed would have the next
+        // hover open that folder, away from what was just added.
+        if state == .collapsed { openFolderID = nil }
+        guard contents == .image else {
+            addPasted(contents, in: nil)
+            return
+        }
+        guard let image, let copies else {
+            notice = "Couldn't save the picture"
+            return
+        }
+        if let item = await copies.addPastedImage(image, in: nil) {
+            reveal([item.id])
+        } else {
+            notice = "Couldn't save the picture"
         }
     }
 

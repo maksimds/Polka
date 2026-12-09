@@ -22,6 +22,15 @@ enum CleanTab: Int, CaseIterable {
         }
     }
 
+    /// What the part is for, in a few words: its tab's tooltip.
+    var tooltip: String {
+        switch self {
+        case .tidyUp: return "Remove junk files"
+        case .explorer: return "See what takes space"
+        case .uninstaller: return "Delete apps completely"
+        }
+    }
+
     /// Shown left of the part's name.
     var symbol: String {
         switch self {
@@ -73,6 +82,8 @@ struct CleanView: View {
         let gap = Self.gap(headerHeight: headerHeight)
         VStack(spacing: gap) {
             CleanTabBar(selection: tab, onChoose: onChoose)
+                // Over the page, so the tabs' tooltips are too.
+                .zIndex(1)
             ZStack {
                 page
                     .id(tab)
@@ -169,6 +180,8 @@ struct CleanTabBar: View {
 
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The part under the pointer, for its tooltip.
+    @State private var hoveredTab: CleanTab?
 
     static let height: CGFloat = 26
     /// Wide enough for three parts' names beside their symbols.
@@ -228,6 +241,17 @@ struct CleanTabBar: View {
                     .matchedGeometryEffect(id: "selection", in: namespace)
             }
         }
+        .overlay {
+            HeaderHoverArea(isActive: true) { isHovered in
+                if isHovered {
+                    hoveredTab = tab
+                } else if hoveredTab == tab {
+                    hoveredTab = nil
+                }
+            }
+        }
+        // From the groove's edge, 2 pt past the segment.
+        .panelTooltip(tab.tooltip, isHovered: hoveredTab == tab, gap: PanelTooltip.gap + Self.inset)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
