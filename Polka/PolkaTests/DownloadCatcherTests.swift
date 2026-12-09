@@ -315,8 +315,12 @@ struct DownloadCatcherTests {
             // Not taken from here: apps' caches, and the Downloads folder's insides.
             let cache = try downloadElsewhere("cache.bin", in: setup.root.appendingPathComponent("Library/Caches"))
             let inside = try downloadElsewhere("inside.txt", in: setup.downloads.appendingPathComponent("Unzipped"))
+            // Nor from inside a package, though stamped: the Photos library's iCloud caches, an app's files.
+            let photos = try downloadElsewhere("DownloadCounts.plist",
+                                               in: setup.root.appendingPathComponent("Pictures/Photos Library.photoslibrary/resources/cpl"))
+            let app = try downloadElsewhere("Info.plist", in: desktop.appendingPathComponent("Tool.app/Contents"))
 
-            catcher.consider([photo, mine, old, cache, inside])
+            catcher.consider([photo, mine, old, cache, inside, photos, app])
             try await waitUntil { !setup.store.items.isEmpty }
             try await Task.sleep(for: .milliseconds(100))
             #expect(names(setup.store) == ["photo.jpg"])
@@ -327,6 +331,29 @@ struct DownloadCatcherTests {
             #expect(setup.store.items.isEmpty)
             catcher.setEnabled(false)
         }
+    }
+
+    @Test func filesInsideAPackageAreTheOwningAppsNotDownloads() throws {
+        try withSetupSync { root in
+            let home = root.path
+            let library = root.appendingPathComponent("Pictures/Photos Library.photoslibrary/scopes/cloudsharing/caches")
+            let app = root.appendingPathComponent("Desktop/Tool.app/Contents/Resources")
+            let plain = root.appendingPathComponent("Desktop/Work.folder/Drafts")
+            for folder in [library, app, plain] {
+                try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            #expect(DownloadArrivals.isInsidePackage(library.appendingPathComponent("count.plist"), home: home))
+            #expect(DownloadArrivals.isInsidePackage(app.appendingPathComponent("icon.icns"), home: home))
+            #expect(!DownloadArrivals.isInsidePackage(plain.appendingPathComponent("cat.jpg"), home: home))
+            // A package saved on its own is still looked at.
+            #expect(!DownloadArrivals.isInsidePackage(root.appendingPathComponent("Desktop/Tool.app"), home: home))
+        }
+    }
+
+    private func withSetupSync(_ body: (URL) throws -> Void) throws {
+        let root = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+        try body(root)
     }
 
     /// A tile dragged out to the Desktop is a copy with the same stamp.
