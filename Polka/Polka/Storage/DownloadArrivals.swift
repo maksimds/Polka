@@ -148,6 +148,22 @@ enum DownloadArrivals {
         return !inside.contains { $0.hasPrefix(".") }
     }
 
+    /// Inside a package, a folder Finder shows as one file: the Photos library, an app,
+    /// a Final Cut or Logic library. The apps that own them write their own files
+    /// there, some with a fresh download stamp (Photos' iCloud caches), and they're
+    /// never downloads of yours. A package saved on its own is reported by its own
+    /// path, which this doesn't refuse. Asks the disk, since whether a folder is a
+    /// package depends on what macOS knows of its extension, so call it off the main
+    /// thread.
+    static func isInsidePackage(_ file: URL, home: String) -> Bool {
+        var folder = file.deletingLastPathComponent()
+        while folder.path.hasPrefix(home + "/") {
+            if (try? folder.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true { return true }
+            folder = folder.deletingLastPathComponent()
+        }
+        return false
+    }
+
     /// What to do with a file changed outside Downloads.
     enum Verdict: Equatable {
         case take(Quarantine)
@@ -162,7 +178,8 @@ enum DownloadArrivals {
                         since: Date,
                         now: Date,
                         settleTime: TimeInterval) -> Verdict {
-        guard isSearchedPlace(file.path, home: home, downloads: downloads) else { return .skip }
+        guard isSearchedPlace(file.path, home: home, downloads: downloads),
+              !isInsidePackage(file, home: home) else { return .skip }
         let name = file.lastPathComponent
         let siblings = Set([name, name + ".part"].filter {
             FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent($0).path)
