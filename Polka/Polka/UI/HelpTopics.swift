@@ -109,7 +109,7 @@ extension HelpTopic {
             id: "add",
             title: "Adding Items",
             symbol: "plus.circle",
-            summary: "Drag things to the notch, or add them from the + button.",
+            summary: "Drag things to the notch, add them from the + button, or right-click them in Finder.",
             blocks: [
                 .heading("Drag it in"),
                 .paragraph("Drag a file, folder, link, picture or some text up to the notch and let go. A pair of eyes shows you the shelf is ready to catch it."),
@@ -123,6 +123,10 @@ extension HelpTopic {
                 ]),
                 .heading("Paste"),
                 .paragraph("Point at the open shelf and press **Command-V (⌘V)** to paste. Right-clicking an empty spot on the shelf also gives you **New Folder** and **Paste**."),
+                .heading("From Finder and other apps"),
+                .paragraph("Select files or folders in Finder, right-click them and choose **Add to Polka**. With many services turned on, it may be under **Services** instead."),
+                .paragraph("In other apps, select some text, a link or a picture and choose the app's name in the menu bar, then **Services** › **Add to Polka**. The shelf opens for a moment to show what was added."),
+                .paragraph("To give it a keyboard shortcut, go to System Settings › Keyboard › Keyboard Shortcuts › Services."),
                 .paragraph("If something is already on the shelf, Polka tells you instead of adding it twice."),
             ]),
         HelpTopic(

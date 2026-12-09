@@ -28,6 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var help = HelpWindowController(focus: focus)
     /// Puts Polka Help's topics in the Help menu's search results.
     private var helpSearch: HelpSearch?
+    /// "Add to Polka" in Finder's right-click menu and the Services menu (FR-34).
+    private var addToPolka: AddToPolkaService?
     /// Nearby Sharing's discovery, running while its Settings switch is on.
     private lazy var nearby = NearbyService()
     /// The header's coffee cup: keeps the display awake with `caffeinate -d` (FR-28).
@@ -158,6 +160,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         nearby.start()
         updates.start()
+
+        // "Add to Polka" (FR-34). macOS holds a Services call that launched Polka until
+        // the provider is set, here at the end of launching. Asking macOS to read the
+        // Services list again makes a newly installed copy's item show at once.
+        let service = AddToPolkaService { [weak controller] contents, image in
+            controller?.addFromService(contents, image: image)
+        }
+        NSApp.servicesProvider = service
+        addToPolka = service
+        NSUpdateDynamicServices()
     }
 
     // MARK: - Quick Look control

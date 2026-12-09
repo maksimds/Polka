@@ -3,9 +3,43 @@
 <plist version="1.0">
 <!--
   Merged into the Info.plist Xcode generates (GENERATE_INFOPLIST_FILE). Only what
-  build settings can't hold lives here: NSBonjourServices is a list.
+  build settings can't hold lives here: NSBonjourServices is a list, NSServices a list
+  of dictionaries.
 -->
 <dict>
+	<!--
+	  "Add to Polka" (FR-34) in Finder's right-click menu and every app's Services menu:
+	  files and folders of any kind, selected text, links and pictures. NSRequiredContext,
+	  even empty, makes macOS show it without turning it on in System Settings first.
+	  NSPortName is the app's name; NSMessage is AddToPolkaService's method.
+	-->
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Add to Polka</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>addToPolka</string>
+			<key>NSPortName</key>
+			<string>Polka</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+			<key>NSSendTypes</key>
+			<array>
+				<string>public.utf8-plain-text</string>
+				<string>public.url</string>
+				<string>public.png</string>
+				<string>public.tiff</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Polka looks for other Macs with Polka nearby, so you can send them items from your shelf.</string>
 	<key>NSAppleEventsUsageDescription</key>

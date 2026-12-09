@@ -36,6 +36,8 @@ You can also click **+** at the top of the shelf:
 
 Or point at the open shelf and press **Command-V (⌘V)** to paste. Right-clicking an empty spot on the shelf also gives you **New Folder** and **Paste**.
 
+From Finder, select files or folders, right-click them and choose **Add to Polka**. With many services turned on, it may be under **Services** instead. The same item is in the Services menu of other apps (the app's name in the menu bar, then **Services**) for selected text, links and pictures. The shelf opens for a moment to show what was added. To give it a keyboard shortcut, go to System Settings › Keyboard › Keyboard Shortcuts › Services.
+
 If something is already on the shelf, Polka tells you instead of adding it twice.
 
 ### Take things out

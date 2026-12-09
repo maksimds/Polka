@@ -552,19 +552,48 @@ final class NotchViewModel: ObservableObject {
             pasteIntoDiskFolder(contents)
             return
         }
+        addPasted(contents, in: openFolderID)
+    }
+
+    /// Files, links or text from Paste or "Add to Polka", stored in `folderID` (nil for
+    /// the shelf itself) and scrolled to. A picture is `pasteImage`'s or `addFromService`'s.
+    private func addPasted(_ contents: Pasteable, in folderID: ShelfItem.ID?) {
         switch contents {
         case .files(let urls):
-            reveal(add(urls.map { ShelfItem.Draft(fileURL: $0) }))
+            reveal(add(urls.map { ShelfItem.Draft(fileURL: $0) }, in: folderID))
         case .links(let urls):
-            reveal(add(urls.map(ShelfItem.Draft.init(linkURL:))))
+            reveal(add(urls.map(ShelfItem.Draft.init(linkURL:)), in: folderID))
         case .text(let text):
             guard !Self.isTooLong(text) else {
                 notice = Self.textTooLongMessage
                 return
             }
-            reveal(add([ShelfItem.Draft(text: text)]))
+            reveal(add([ShelfItem.Draft(text: text)], in: folderID))
         case .image:
             break
+        }
+    }
+
+    /// "Add to Polka" from Finder's right-click menu or another app's Services menu
+    /// (FR-34): onto the shelf itself, whatever the panel was showing, as screenshots
+    /// and Nearby arrivals go, since it comes from outside the panel. Files are
+    /// references, as when dropped. Returns once it's there, a picture once it's saved.
+    func addFromService(_ contents: Pasteable, image: PastedImage?) async {
+        // Something saved into a folder while the panel was closed would have the next
+        // hover open that folder, away from what was just added.
+        if state == .collapsed { openFolderID = nil }
+        guard contents == .image else {
+            addPasted(contents, in: nil)
+            return
+        }
+        guard let image, let copies else {
+            notice = "Couldn't save the picture"
+            return
+        }
+        if let item = await copies.addPastedImage(image, in: nil) {
+            reveal([item.id])
+        } else {
+            notice = "Couldn't save the picture"
         }
     }
 

@@ -1380,8 +1380,8 @@ final class NotchPanelController {
         showNextOffer()
     }
 
-    /// Tiles from a remembered Mac arrived while something was going on on the panel.
-    /// It opens to show them once that ends.
+    /// Tiles from a remembered Mac or "Add to Polka" arrived while something was going
+    /// on on the panel. It opens to show them once that ends.
     private var arrivalWaiting = false
 
     private func received(_ items: [NearbyReceivedItem], from senderName: String, withoutAsking: Bool) {
@@ -1403,13 +1403,25 @@ final class NotchPanelController {
         showNextOffer()
     }
 
+    /// "Add to Polka" from Finder's right-click menu or another app's Services menu
+    /// (FR-34, `AddToPolkaService`): it goes on the shelf, which opens by itself to show
+    /// it and closes 3 s later if the pointer is away, as for a remembered Mac's tiles.
+    func addFromService(_ contents: Pasteable, image: PastedImage?) {
+        Task {
+            await model.addFromService(contents, image: image)
+            arrivalWaiting = true
+            showNextOffer()
+        }
+    }
+
     /// A message in the panel, from outside it (`FileSaver`).
     func showNotice(_ message: String) {
         model.showNotice(message)
     }
 
     /// Opens the shelf by itself to show what a remembered Mac sent (NS-18), scrolled
-    /// to it under the message naming the sender, as an offer opens the panel: never
+    /// to it under the message naming the sender, or what "Add to Polka" added (FR-34),
+    /// as an offer opens the panel: never
     /// in the middle of something, and without taking the keys. It closes 3 s later
     /// unless the pointer comes to it. An open shelf only scrolls to it.
     private func showArrival() {
@@ -1418,7 +1430,7 @@ final class NotchPanelController {
         guard model.state == .collapsed else { return }
         followPointer()
         model.state = .expanded
-        Log.window.info("Showing what a remembered Mac sent")
+        Log.window.info("Showing what arrived on the shelf")
         if let geometry, !isPointerNearPanel(geometry) { scheduleDelayedCollapse() }
     }
 
